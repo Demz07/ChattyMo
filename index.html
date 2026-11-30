@@ -98,6 +98,19 @@
       box-shadow: inset 0 0 90px 18px rgba(0,0,0,0.55);
     }
 
+    /* Damage / hurt red vignette flash */
+    #hurt-flash {
+      position: absolute; inset: 0; z-index: 41; pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(circle at center, rgba(239,68,68,0.08) 38%, rgba(220,38,38,0.62) 100%);
+      box-shadow: inset 0 0 48px 14px rgba(239,68,68,0.75);
+      transition: opacity 0.22s ease-out;
+    }
+    #hurt-flash.active {
+      opacity: 1;
+      transition: none;
+    }
+
     /* ---------- Pixel panels (notched corners) ---------- */
     .pixel-panel {
       background: var(--panel-bg);
@@ -292,6 +305,7 @@
   <!-- Native 480x270 pixel buffer, upscaled by CSS => genuine pixel art -->
   <canvas id="stage" width="480" height="270"></canvas>
   <div id="vignette"></div>
+  <div id="hurt-flash"></div>
   <div id="crt"></div>
   <div id="toast">Notification</div>
 
@@ -330,6 +344,7 @@
       <button class="touch-btn" data-jump="1">&#9650;</button>
     </div>
     <div class="col">
+      <button class="touch-btn" data-act="interact" title="Interact (E)">&#10024;</button>
       <button class="touch-btn" data-act="emote">&#128075;</button>
       <button class="touch-btn" data-act="mic">&#127908;</button>
       <button class="touch-btn" data-act="swing">&#9876;</button>
@@ -369,10 +384,10 @@
       <div class="splash-help">
         <div class="splash-help-title">HOW TO PLAY</div>
         <ul>
-          <li><b>A / D</b> or <b>&larr; / &rarr;</b> &mdash; Move</li>
-          <li><b>W / Space</b> &mdash; Jump &bull; <b>S / &darr;</b> &mdash; Drop through platform</li>
-          <li><b>F</b> &mdash; Swing weapon &bull; <b>1&ndash;4</b> &mdash; Emotes</li>
-          <li><b>M</b> &mdash; Mic &bull; <b>Enter</b> &mdash; Chat</li>
+          <li><b>A / D</b> or <b>&larr; / &rarr;</b> &mdash; Move &bull; <b>W / Space</b> &mdash; Jump &bull; <b>S / &darr;</b> &mdash; Drop</li>
+          <li><b>F</b> &mdash; Attack (spar friends &amp; whack the training dummy!)</li>
+          <li><b>E</b> &mdash; Interact (Portal Rift, Alchemy Potions, Pet Chilly)</li>
+          <li><b>1&ndash;4</b> &mdash; Emotes &bull; <b>M</b> &mdash; Mic &bull; <b>Enter</b> &mdash; Chat</li>
           <li>Share your <b>Room Code</b> or <b>Invite</b> link to play with friends.</li>
         </ul>
       </div>
@@ -385,7 +400,9 @@
   <kbd>A</kbd><kbd>D</kbd> / <kbd>&larr;</kbd><kbd>&rarr;</kbd> Move &bull;
   <kbd>W</kbd> / <kbd>Space</kbd> Jump &bull;
   <kbd>S</kbd> / <kbd>&darr;</kbd> Drop &bull;
-  <kbd>F</kbd> Swing &bull;
+  <kbd>F</kbd> Attack &bull;
+  <kbd>E</kbd> Interact &bull;
+  <kbd>H</kbd> Hurt &bull;
   <kbd>1</kbd>-<kbd>4</kbd> Emotes &bull;
   <kbd>M</kbd> Mic &bull;
   <kbd>Enter</kbd> Chat
@@ -455,19 +472,49 @@ function playTone(freqStart, freqEnd, duration, type = 'square', vol = 0.05) {
 }
 
 const SFX = {
-  jump:  () => playTone(220, 480, 0.11, 'square', 0.04),
-  land:  () => playTone(120, 55,  0.07, 'triangle', 0.05),
-  swing: () => playTone(380, 110, 0.09, 'sawtooth', 0.035),
-  chat:  () => playTone(520, 740, 0.06, 'sine', 0.04),
-  join:  () => {
+  jump:   () => playTone(220, 480, 0.11, 'square', 0.04),
+  land:   () => playTone(120, 55,  0.07, 'triangle', 0.05),
+  swing:  () => playTone(380, 110, 0.09, 'sawtooth', 0.035),
+  hit:    () => playTone(190, 65,  0.09, 'square', 0.055),
+  chat:   () => playTone(520, 740, 0.06, 'sine', 0.04),
+  meow:   () => {
+    playTone(580, 860, 0.09, 'triangle', 0.045);
+    setTimeout(() => playTone(840, 620, 0.11, 'triangle', 0.04), 75);
+  },
+  potion: () => {
+    playTone(330, 660, 0.08, 'sine', 0.045);
+    setTimeout(() => playTone(520, 980, 0.12, 'triangle', 0.045), 70);
+  },
+  portal: () => {
+    playTone(180, 540, 0.18, 'sine', 0.055);
+    setTimeout(() => playTone(360, 880, 0.22, 'triangle', 0.05), 65);
+  },
+  hurt:   () => {
+    playTone(320, 70, 0.16, 'square', 0.06);
+    setTimeout(() => playTone(160, 50, 0.14, 'square', 0.05), 45);
+  },
+  join:   () => {
     playTone(440, 554, 0.08, 'triangle', 0.05);
     setTimeout(() => playTone(659, 880, 0.14, 'triangle', 0.05), 80);
   }
 };
 
 /* ===========================================================================
-   2. UI HELPERS & NOTIFICATIONS
+   2. UI HELPERS, CAMERA SHAKE & HURT OVERLAY
    =========================================================================== */
+let screenShake = 0;
+function addShake(amount) {
+  screenShake = Math.min(7, Math.max(screenShake, amount));
+}
+
+const hurtFlashEl = document.getElementById('hurt-flash');
+let hurtFlashTimer = null;
+function triggerHurtFlash() {
+  if (!hurtFlashEl) return;
+  hurtFlashEl.classList.add('active');
+  clearTimeout(hurtFlashTimer);
+  hurtFlashTimer = setTimeout(() => hurtFlashEl.classList.remove('active'), 110);
+}
 const toastEl = document.getElementById('toast');
 let toastTimer = null;
 function showToast(msg) {
@@ -550,16 +597,18 @@ function generateAppearance(seed) {
 }
 
 /* ===========================================================================
-   4. WORLD: PLATFORMS, TORCHES, STARS, DUST, PARTICLES
+   4. WORLD: PLATFORMS, TORCHES, PARTICLES & INTERACTIVE LOBBY PROPS
    =========================================================================== */
 const PLATFORMS = [
   { x: 32,  y: 174, w: 108, type: 'wood'  },
-  { x: 340, y: 168, w: 108, type: 'stone' }
+  { x: 340, y: 168, w: 108, type: 'stone' },
+  { x: 196, y: 112, w: 88,  type: 'rune'  }
 ];
 
 const TORCHES = [
   { x: 88,  y: 120 },
-  { x: 240, y: 106 },
+  { x: 200, y: 92  },
+  { x: 276, y: 92  },
   { x: 392, y: 120 }
 ];
 
@@ -571,7 +620,13 @@ const STARS = Array.from({ length: 28 }, (_, i) => ({
   phase: i * 0.9
 }));
 
-const DUST_MOTES = Array.from({ length: 24 }, (_, i) => ({
+const CLOUDS = [
+  { x: 140, y: 42, w: 18, speed: 3.2 },
+  { x: 312, y: 56, w: 14, speed: 2.4 },
+  { x: 220, y: 36, w: 16, speed: 4.0 }
+];
+
+const DUST_MOTES = Array.from({ length: 26 }, (_, i) => ({
   x: (i * 41) % WORLD_W,
   y: 40 + ((i * 29) % 180),
   vx: (Math.random() - 0.5) * 6,
@@ -581,6 +636,7 @@ const DUST_MOTES = Array.from({ length: 24 }, (_, i) => ({
 }));
 
 const particles = [];
+const floatingTexts = [];
 
 function spawnDust(x, y, count = 5, color = '#64748b') {
   for (let i = 0; i < count; i++) {
@@ -590,25 +646,123 @@ function spawnDust(x, y, count = 5, color = '#64748b') {
       vy: -12 - Math.random() * 28,
       size: 1.5 + Math.random() * 2,
       life: 1, decay: 2.2 + Math.random() * 1.4,
+      gravity: 0,
       color, kind: 'square'
     });
   }
 }
 
+function spawnBurst(x, y, color = '#f87171', count = 10) {
+  for (let i = 0; i < count; i++) {
+    const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+    const sp = 38 + Math.random() * 78;
+    particles.push({
+      x, y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp - 24,
+      size: i % 3 === 0 ? 2.5 : 1.5,
+      life: 1, decay: 2.1 + Math.random() * 1.1,
+      gravity: 210,
+      color: i % 4 === 0 ? '#ffffff' : color,
+      kind: 'square'
+    });
+  }
+  particles.push({
+    x, y, vx: 0, vy: 0, size: 7, life: 1, decay: 7.5, gravity: 0,
+    color: '#ffffff', kind: 'cross'
+  });
+}
+
+function spawnFloatText(x, y, text, color = '#ffd447') {
+  floatingTexts.push({
+    x, y, text, color,
+    vy: -26, life: 1, decay: 1.15
+  });
+}
+
 function spawnVoiceRing(x, y, color = '#38bdf8') {
   particles.push({
     x, y, vx: (Math.random() - 0.5) * 14, vy: -18 - Math.random() * 12,
-    size: 2, life: 1, decay: 1.8, color, kind: 'ring'
+    size: 2, life: 1, decay: 1.8, gravity: 0, color, kind: 'ring'
   });
 }
 
 function spawnSlashArc(x, y, facing, color = '#fef08a') {
   particles.push({
     x: x + facing * 12, y: y - 10, vx: facing * 28, vy: 0, facing,
-    life: 1, decay: 4.5, color, kind: 'slash'
+    life: 1, decay: 4.5, gravity: 0, color, kind: 'slash'
   });
   spawnDust(x + facing * 14, y - 10, 5, color);
 }
+
+/* ---------- Portal Realms & State ---------- */
+const PORTAL_X = 240;
+const PORTAL_Y = 190;
+const PORTAL_REALMS = [
+  { name: 'Arcane Glacier', core: '#e0f2fe', mid: '#38bdf8', outer: '#6366f1', rune: '#67e8f9', spark: '#a5f3fc' },
+  { name: 'Void Abyss',     core: '#fae8ff', mid: '#c084fc', outer: '#581c87', rune: '#e879f9', spark: '#f0abfc' },
+  { name: 'Volcano Core',   core: '#fef08a', mid: '#f97316', outer: '#991b1b', rune: '#fb923c', spark: '#fde047' },
+  { name: 'Jade Sanctuary', core: '#dcfce7', mid: '#34d399', outer: '#065f46', rune: '#6ee7b7', spark: '#a7f3d0' }
+];
+
+const portalState = {
+  realmIdx: 0,
+  awake: 0,        // 0..1 proximity energy
+  surgeFlash: 0    // 0..1 burst when activated
+};
+
+/* ---------- Lobby Props: Training Dummy, Chilly Cat, Spike Trap, Potions ---------- */
+const trainingDummy = {
+  x: 116,
+  y: FLOOR_Y,
+  angle: 0,
+  angVel: 0,
+  flash: 0,
+  combo: 0,
+  comboTimer: 0
+};
+
+function whackDummy(dir, dmg, isCrit, silent = false) {
+  trainingDummy.angVel = dir * (isCrit ? 15 : 10.5);
+  trainingDummy.flash = 1;
+  trainingDummy.combo = trainingDummy.comboTimer > 0 ? trainingDummy.combo + 1 : 1;
+  trainingDummy.comboTimer = 2.6;
+  spawnBurst(trainingDummy.x + dir * 4, trainingDummy.y - 16, isCrit ? '#facc15' : '#fb923c', isCrit ? 12 : 7);
+  spawnDust(trainingDummy.x, trainingDummy.y - 12, 5, '#eab308');
+  const txt = (isCrit ? 'CRIT! -' : '-') + dmg + (trainingDummy.combo > 1 ? ' x' + trainingDummy.combo : '');
+  spawnFloatText(trainingDummy.x, trainingDummy.y - 32, txt, isCrit ? '#facc15' : '#f87171');
+  if (!silent) {
+    SFX.hit();
+    addShake(isCrit ? 2.5 : 1.5);
+  }
+}
+
+const lobbyCat = {
+  x: 184,
+  y: FLOOR_Y,
+  vx: 0,
+  vy: 0,
+  facing: 1,
+  state: 'idle', // 'idle' | 'walk' | 'nap'
+  timer: 2.2,
+  heartTimer: 0
+};
+
+const spikeTrap = {
+  x: 318,
+  y: FLOOR_Y,
+  w: 22,
+  cycle: 0,      // loops 0..5.2s
+  period: 5.2    // 0..3.4 retracted, 3.4..4.2 telegraph, 4.2..5.0 active spikes!
+};
+
+const POTION_X = 408;
+const POTION_BUFFS = [
+  { id: 'speed', label: '⚡ SPEED TONIC!', color: '#38bdf8' },
+  { id: 'moon',  label: '🪶 MOON BREW!',   color: '#c084fc' },
+  { id: 'titan', label: '🍄 TITAN ELIXIR!', color: '#fb923c' },
+  { id: 'tiny',  label: '🐜 MINI ELIXIR!',  color: '#4ade80' }
+];
 
 /* ===========================================================================
    5. CHARACTER ENTITY (physics, verlet cape, procedural animation)
@@ -652,11 +806,29 @@ class SoulKnight {
     this.bubblePop = 0;
     this.emote = '';
     this.emoteTimer = 0;
+
+    // Combat / hurt feedback & lobby buffs
+    this.hurtTimer = 0;
+    this.isHurt = 0;     // 0..1 hit-flash intensity
+    this.hurtDir = 1;
+    this.buff = null;    // 'speed' | 'moon' | 'titan' | 'tiny' | null
+    this.buffTimer = 0;
   }
 
   setSeed(seed) {
     this.seed = seed;
     this.visual = generateAppearance(seed);
+  }
+
+  applyBuff(buffId) {
+    this.buff = buffId;
+    this.buffTimer = 9.0;
+    this.scaleY = 1.34;
+    this.scaleX = 0.76;
+    const info = POTION_BUFFS.find(b => b.id === buffId);
+    const col = info ? info.color : '#38bdf8';
+    spawnBurst(this.x, this.y - 12, col, 10);
+    if (info) spawnFloatText(this.x, this.y - 30, info.label, col);
   }
 
   say(text) {
@@ -673,18 +845,91 @@ class SoulKnight {
   }
 
   swingWeapon() {
-    if (this.swingTimer > 0) return;
+    if (this.swingTimer > 0) return false;
     this.swingTimer = 0.24;
     this.scaleX = 1.22;
     this.scaleY = 0.85;
     spawnSlashArc(this.x, this.y, this.facing, this.visual.palette.visor);
-    if (this.id === myId) SFX.swing();
+    if (this.id === myId) {
+      SFX.swing();
+      this.tryHit();
+    }
+    return true;
+  }
+
+  // Apply hurt state + knockback + pixel flash + recoil pose.
+  hurt(dir, label = 'OUCH!') {
+    if (this.hurtTimer > 0.22) return false;
+    const d = dir || -this.facing || 1;
+    this.hurtDir = d;
+    this.isHurt = 1;
+    this.hurtTimer = 0.52;
+    this.vx = d * 165;
+    this.vy = -155;
+    this.isGrounded = false;
+    this.scaleX = 0.72;
+    this.scaleY = 1.32;
+    this.tilt = -d * 0.42;
+    spawnBurst(this.x, this.y - 12, '#f87171', 11);
+    spawnFloatText(this.x, this.y - 28, label, '#f87171');
+    if (this.emoteTimer <= 0) {
+      this.emote = '💢';
+      this.emoteTimer = 0.85;
+    }
+    if (this.id === myId) {
+      SFX.hurt();
+      triggerHurtFlash();
+      addShake(3.8);
+    }
+    return true;
+  }
+
+  // Local attacker: check training dummy, startled cat, and other knights in reach.
+  tryHit() {
+    // 1. Training Dummy
+    const ddx = trainingDummy.x - this.x;
+    if (Math.abs(ddx) < 34 && Math.abs(trainingDummy.y - this.y) < 30) {
+      const dir = ddx >= 0 ? 1 : -1;
+      if (dir === this.facing || Math.abs(ddx) < 12) {
+        const isCrit = Math.random() < 0.28;
+        const dmg = isCrit ? 22 + Math.floor(Math.random() * 12) : 10 + Math.floor(Math.random() * 8);
+        whackDummy(this.facing, dmg, isCrit, false);
+        broadcast({ type: 'ACTION', action: 'DUMMY_HIT', dir: this.facing, dmg, isCrit });
+      }
+    }
+
+    // 2. Startle Chilly the Cat (harmless hop!)
+    const cdx = lobbyCat.x - this.x;
+    if (Math.abs(cdx) < 26 && Math.abs(lobbyCat.y - this.y) < 22 && lobbyCat.vy === 0) {
+      lobbyCat.vy = -140;
+      lobbyCat.vx = (cdx >= 0 ? 1 : -1) * 48;
+      lobbyCat.state = 'walk';
+      lobbyCat.timer = 1.2;
+      spawnFloatText(lobbyCat.x, lobbyCat.y - 16, 'MEOW!', '#fde047');
+      SFX.meow();
+    }
+
+    // 3. PvP sparring with other knights
+    for (const other of players.values()) {
+      if (other.id === this.id) continue;
+      const dx = other.x - this.x;
+      if (Math.abs(dx) < 36 && Math.abs(other.y - this.y) < 30) {
+        const dir = dx >= 0 ? 1 : -1;
+        if (dir === this.facing || Math.abs(dx) < 12) {
+          other.hurt(dir, '-10');
+          SFX.hit();
+          addShake(2.2);
+          broadcast({ type: 'ACTION', action: 'HURT_TARGET', targetId: other.id, dir });
+        }
+      }
+    }
   }
 
   requestJump() { this.jumpBufferTimer = 0.12; }
 
   executeJump() {
-    this.vy = CONFIG.JUMP_VELOCITY;
+    const jumpMult = this.buff === 'moon' ? 1.12 : 1;
+    this.vy = CONFIG.JUMP_VELOCITY * jumpMult;
     this.isGrounded = false;
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
@@ -713,16 +958,27 @@ class SoulKnight {
     if (this.dropThroughTimer > 0) this.dropThroughTimer -= dt;
     if (this.chatTimer > 0) this.chatTimer -= dt;
     if (this.emoteTimer > 0) this.emoteTimer -= dt;
+    if (this.hurtTimer > 0) this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+    if (this.isHurt > 0) this.isHurt = Math.max(0, this.isHurt - dt * 2.6);
+    if (this.buffTimer > 0) {
+      this.buffTimer -= dt;
+      if (this.buffTimer <= 0) this.buff = null;
+      else if (Math.random() < dt * 7) {
+        const bInfo = POTION_BUFFS.find(b => b.id === this.buff);
+        spawnDust(this.x, this.y - 6, 1, bInfo ? bInfo.color : '#38bdf8');
+      }
+    }
     if (this.bubblePop > 0 && this.bubblePop < 1) this.bubblePop = Math.min(1, this.bubblePop + dt * 7);
 
     if (isLocal) {
       this.vx *= Math.pow(0.0005, dt);
       if (Math.abs(this.vx) < 2) this.vx = 0;
 
+      const grav = this.buff === 'moon' ? GRAVITY * 0.46 : GRAVITY;
       const prevY = this.y;
       this.x += this.vx * dt;
       this.y += this.vy * dt;
-      this.vy += GRAVITY * dt;
+      this.vy += grav * dt;
 
       if (this.x < 16) { this.x = 16; this.vx = 0; }
       if (this.x > WORLD_W - 16) { this.x = WORLD_W - 16; this.vx = 0; }
@@ -819,7 +1075,10 @@ class SoulKnight {
   }
 
   draw(ctx) {
-    const sx = this.x, sy = this.y;
+    const hurtShakeX = this.hurtTimer > 0 ? Math.sin(this.time * 75) * 1.8 : 0;
+    const sx = this.x + hurtShakeX;
+    const sy = this.y;
+    const buffSize = this.buff === 'titan' ? 1.34 : this.buff === 'tiny' ? 0.72 : 1;
 
     // 1. Ground shadow
     let shadowGroundY = FLOOR_Y;
@@ -829,12 +1088,12 @@ class SoulKnight {
       }
     }
     const heightAboveGround = Math.max(0, shadowGroundY - this.y);
-    const shadowScale = Math.max(0.25, 1 - heightAboveGround / 95);
+    const shadowScale = Math.max(0.25, 1 - heightAboveGround / 95) * buffSize;
 
     ctx.save();
     ctx.fillStyle = 'rgba(0,0,0,0.42)';
     ctx.beginPath();
-    ctx.ellipse(sx, shadowGroundY + 1, 14 * shadowScale, 4.5 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(this.x, shadowGroundY + 1, 14 * shadowScale, 4.5 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -843,18 +1102,35 @@ class SoulKnight {
 
     // 3. Body
     ctx.save();
+    if (this.hurtTimer > 0 && this.hurtTimer < 0.34 && (Math.floor(this.time * 28) % 2 === 0)) {
+      ctx.globalAlpha = 0.55;
+    }
     ctx.translate(Math.round(sx), Math.round(sy));
     ctx.rotate(this.tilt);
-    ctx.scale(this.facing * this.scaleX, this.scaleY);
+    ctx.scale(this.facing * this.scaleX * buffSize, this.scaleY * buffSize);
 
-    const { palette, helmStyle, eyeStyle, weapon, skin, hasBelt } = this.visual;
+    const { palette: basePal, helmStyle, eyeStyle, weapon, skin, hasBelt } = this.visual;
+    const flashWhite = this.isHurt > 0.68;
+    const flashRed   = !flashWhite && this.isHurt > 0.2;
+    const palette = flashWhite
+      ? { ...basePal, helm: '#ffffff', helmDark: '#e2e8f0', cloth: '#ffffff', trim: '#ffffff', visor: '#ef4444' }
+      : flashRed
+      ? { ...basePal, helm: '#ef4444', helmDark: '#991b1b', cloth: '#dc2626', trim: '#fca5a5', visor: '#ffffff' }
+      : basePal;
+
     const isWalking = this.isGrounded && Math.abs(this.vx) > 14;
+    const inHurtPose = this.hurtTimer > 0.12;
 
     let bobY = 0;
     let leftLegX = -4, leftLegY = -3;
     let rightLegX = 2, rightLegY = -3;
 
-    if (!this.isGrounded) {
+    if (inHurtPose) {
+      // Knockback recoil pose: legs flung forward/up
+      leftLegX = -5; leftLegY = -4.5;
+      rightLegX = 3; rightLegY = -4;
+      bobY = -1.5;
+    } else if (!this.isGrounded) {
       leftLegY = -4; rightLegY = -2; bobY = -1;
     } else if (isWalking) {
       bobY = -Math.abs(Math.sin(this.walkPhase)) * 2.0;
@@ -867,16 +1143,17 @@ class SoulKnight {
     }
 
     const talkBounce = this.isTalking ? -this.voiceLevel * 2.2 * Math.abs(Math.sin(this.time * 24)) : 0;
+    const bootColor = flashWhite ? '#ffffff' : flashRed ? '#b91c1c' : '#1e293b';
 
-    this.pxBox(ctx, leftLegX, leftLegY, 3.5, 3, '#1e293b', '#090b10');
-    this.pxBox(ctx, rightLegX, rightLegY, 3.5, 3, '#1e293b', '#090b10');
+    this.pxBox(ctx, leftLegX, leftLegY, 3.5, 3, bootColor, '#090b10');
+    this.pxBox(ctx, rightLegX, rightLegY, 3.5, 3, bootColor, '#090b10');
 
     ctx.translate(0, bobY + talkBounce);
 
     this.pxBox(ctx, -6, -13, 12, 10, palette.cloth, '#090b10');
     ctx.fillStyle = palette.trim;
     ctx.fillRect(-2, -12, 4, 8);
-    if (hasBelt) {
+    if (hasBelt && !flashWhite) {
       ctx.fillStyle = '#18181b'; ctx.fillRect(-5, -6, 10, 2);
       ctx.fillStyle = '#facc15'; ctx.fillRect(-1, -6, 2, 2);
     }
@@ -887,7 +1164,21 @@ class SoulKnight {
 
     ctx.fillStyle = '#090b10'; ctx.fillRect(-5, -20, 10, 5);
 
-    if (!this.isBlinking) {
+    if (this.hurtTimer > 0) {
+      // Pixel "> <" wince eyes + shocked grimace!
+      ctx.fillStyle = flashWhite ? '#ef4444' : '#ffffff';
+      // Left '>' eye
+      ctx.fillRect(-4, -19.5, 1.2, 1);
+      ctx.fillRect(-2.8, -18.5, 1.2, 1);
+      ctx.fillRect(-4, -17.5, 1.2, 1);
+      // Right '<' eye
+      ctx.fillRect(3.2, -19.5, 1.2, 1);
+      ctx.fillRect(2, -18.5, 1.2, 1);
+      ctx.fillRect(3.2, -17.5, 1.2, 1);
+      // Grimace mouth
+      ctx.fillStyle = '#f87171';
+      ctx.fillRect(-1, -15, 3, 1.5);
+    } else if (!this.isBlinking) {
       const eyeColor = this.isTalking ? '#ffffff' : palette.visor;
       ctx.fillStyle = eyeColor;
       if (eyeStyle === 0) {
@@ -905,7 +1196,7 @@ class SoulKnight {
       ctx.fillRect(-3, -18, 3, 1); ctx.fillRect(2, -18, 3, 1);
     }
 
-    if (this.isTalking && this.voiceLevel > 0.08) {
+    if (this.hurtTimer <= 0 && this.isTalking && this.voiceLevel > 0.08) {
       ctx.fillStyle = palette.visor;
       const mouthH = Math.min(2.5, 1 + this.voiceLevel * 2);
       ctx.fillRect(0, -14.5, 3, mouthH);
@@ -917,8 +1208,8 @@ class SoulKnight {
     ctx.restore();
 
     // 4. Name tag & bubbles (crisp at native res)
-    this.drawNametag(ctx, sx, sy);
-    this.drawSpeechAndEmote(ctx, sx, sy);
+    this.drawNametag(ctx, this.x, sy);
+    this.drawSpeechAndEmote(ctx, this.x, sy);
   }
 
   pxBox(ctx, x, y, w, h, fill, outline) {
@@ -927,7 +1218,7 @@ class SoulKnight {
   }
 
   drawCape(ctx) {
-    const capeColor = this.visual.palette.cape;
+    const capeColor = this.isHurt > 0.68 ? '#ffffff' : this.isHurt > 0.2 ? '#ef4444' : this.visual.palette.cape;
     ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.strokeStyle = '#090b10'; ctx.lineWidth = 10;
@@ -977,7 +1268,12 @@ class SoulKnight {
     if (this.isTalking) handY -= this.voiceLevel * 2.5;
 
     let swingAngle = 0;
-    if (this.swingTimer > 0) {
+    if (this.hurtTimer > 0.12) {
+      // Flung-back weapon recoil during hurt animation
+      swingAngle = -1.35;
+      handX = 3;
+      handY = -11;
+    } else if (this.swingTimer > 0) {
       const progress = 1 - this.swingTimer / 0.24;
       swingAngle = -0.8 + progress * 2.2;
       handX += 2;
@@ -1176,47 +1472,115 @@ function prerenderStaticBackground() {
     }
   }
 
-  // Windows (sky, arch, sun/moon, frame, mullions)
+  // Ceiling stone cornice
+  c.fillStyle = T.column[2]; c.fillRect(0, 0, WORLD_W, 7);
+  c.fillStyle = T.column[0]; c.fillRect(0, 7, WORLD_W, 3);
+
+  // Windows (sky, distant castle silhouette, sun/moon, stone arch frame)
   for (const wx of WINDOWS) {
     c.fillStyle = T.windowSky; c.fillRect(wx - 18, 44, 36, 54);
     c.beginPath(); c.arc(wx, 44, 18, Math.PI, 0); c.fill();
+
+    // Moon (dark) or bright sun (light)
     c.fillStyle = T.orb;
-    c.beginPath(); c.arc(wx + 5, 48, 6, 0, Math.PI * 2); c.fill();
-    c.fillStyle = T.windowSky;
-    c.beginPath(); c.arc(wx + 8, 46, 5, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.arc(wx + 5, 46, 6, 0, Math.PI * 2); c.fill();
+    if (themeName === 'dark') {
+      c.fillStyle = T.windowSky;
+      c.beginPath(); c.arc(wx + 8, 44, 5, 0, Math.PI * 2); c.fill();
+    }
+
+    // Distant mountains & castle battlements silhouette at window horizon
+    c.fillStyle = themeName === 'dark' ? '#11182d' : '#8ec5e8';
+    c.beginPath();
+    c.moveTo(wx - 18, 98);
+    c.lineTo(wx - 18, 84);
+    c.lineTo(wx - 8, 76);
+    c.lineTo(wx + 2, 85);
+    c.lineTo(wx + 11, 78);
+    c.lineTo(wx + 18, 83);
+    c.lineTo(wx + 18, 98);
+    c.closePath();
+    c.fill();
+    // Tiny distant tower
+    c.fillStyle = themeName === 'dark' ? '#0b1020' : '#74b0d8';
+    c.fillRect(wx - 12, 74, 6, 24);
+    c.fillRect(wx - 13, 72, 2, 3);
+    c.fillRect(wx - 9, 72, 2, 3);
+
     c.strokeStyle = T.windowFrame; c.lineWidth = 3;
     c.strokeRect(wx - 18, 44, 36, 54);
-    c.fillStyle = T.windowMullion;
-    c.fillRect(wx - 1, 27, 2, 71);
-    c.fillRect(wx - 18, 68, 36, 2);
+    c.beginPath(); c.arc(wx, 44, 18, Math.PI, 0); c.stroke();
   }
 
-  // Columns
+  // Columns with capitals & plinths
   for (const px of [12, 200, 276, 464]) {
-    c.fillStyle = T.column[0]; c.fillRect(px - 6, 0, 12, FLOOR_Y);
-    c.fillStyle = T.column[1]; c.fillRect(px - 4, 0, 3, FLOOR_Y);
-    c.fillStyle = T.column[2]; c.fillRect(px + 3, 0, 3, FLOOR_Y);
+    c.fillStyle = T.column[0]; c.fillRect(px - 6, 8, 12, FLOOR_Y - 8);
+    c.fillStyle = T.column[1]; c.fillRect(px - 4, 8, 3, FLOOR_Y - 8);
+    c.fillStyle = T.column[2]; c.fillRect(px + 3, 8, 3, FLOOR_Y - 8);
+    // Capital & base
+    c.fillStyle = T.portalBase[1];
+    c.fillRect(px - 8, 8, 16, 4);
+    c.fillRect(px - 8, FLOOR_Y - 5, 16, 5);
   }
 
-  // Portal base
-  const portalX = 240;
-  c.fillStyle = T.portalBase[0]; c.fillRect(portalX - 24, FLOOR_Y - 6, 48, 6);
-  c.fillStyle = T.portalBase[1]; c.fillRect(portalX - 20, FLOOR_Y - 10, 40, 4);
+  // Ancient Dungeon Portal Stone Gate & Stepped Altar
+  const px = PORTAL_X;
+  // 3-step stone dais
+  c.fillStyle = T.column[2];     c.fillRect(px - 37, FLOOR_Y - 3, 74, 3);
+  c.fillStyle = T.portalBase[0]; c.fillRect(px - 36, FLOOR_Y - 4, 72, 3);
+  c.fillStyle = T.portalBase[1]; c.fillRect(px - 30, FLOOR_Y - 7, 60, 3);
+  c.fillStyle = T.portalBase[0]; c.fillRect(px - 25, FLOOR_Y - 10, 50, 3);
 
-  // Furniture
-  c.fillStyle = T.crate; c.fillRect(42, FLOOR_Y - 18, 18, 18);
-  c.strokeStyle = T.crateEdge; c.lineWidth = 1.5; c.strokeRect(42, FLOOR_Y - 18, 18, 18);
-  c.beginPath(); c.moveTo(42, FLOOR_Y - 18); c.lineTo(60, FLOOR_Y); c.stroke();
+  // Twin carved obelisk pillars
+  for (const side of [-1, 1]) {
+    const colX = px + side * 24;
+    c.fillStyle = T.column[2];     c.fillRect(colX - 6, 152, 12, FLOOR_Y - 162);
+    c.fillStyle = T.portalBase[0]; c.fillRect(colX - 5, 153, 10, FLOOR_Y - 163);
+    c.fillStyle = T.portalBase[1]; c.fillRect(colX - 4, 153, 3,  FLOOR_Y - 163);
+    // Horned dragon-stone capital
+    c.fillStyle = T.portalBase[1];
+    c.fillRect(colX - 7, 149, 14, 5);
+    c.fillRect(colX + side * 5, 145, 3, 5);
+  }
+  // Upper stone arch lintel & keystone mount
+  c.fillStyle = T.column[2];     c.fillRect(px - 31, 143, 62, 8);
+  c.fillStyle = T.portalBase[0]; c.fillRect(px - 29, 144, 58, 6);
+  c.fillStyle = T.portalBase[1]; c.fillRect(px - 25, 141, 50, 4);
+  c.fillStyle = T.column[2];     c.fillRect(px - 6,  138, 12, 10);
+  c.fillStyle = T.portalBase[1]; c.fillRect(px - 5,  139, 10, 8);
+
+  // Left furniture: crates + wall weapon rack
+  c.fillStyle = T.crate; c.fillRect(36, FLOOR_Y - 18, 18, 18);
+  c.strokeStyle = T.crateEdge; c.lineWidth = 1.5; c.strokeRect(36, FLOOR_Y - 18, 18, 18);
+  c.beginPath(); c.moveTo(36, FLOOR_Y - 18); c.lineTo(54, FLOOR_Y); c.stroke();
+  c.fillStyle = T.crate; c.fillRect(55, FLOOR_Y - 12, 13, 12);
+  c.strokeRect(55, FLOOR_Y - 12, 13, 12);
+
+  // Wall weapon rack (x = 74..98)
+  c.fillStyle = T.shelf;     c.fillRect(74, FLOOR_Y - 26, 24, 4);
+  c.fillStyle = T.shelfDark; c.fillRect(76, FLOOR_Y - 26, 2, 26); c.fillRect(94, FLOOR_Y - 26, 2, 26);
+  // Rack weapons: spear, sword, shield
+  c.fillStyle = '#94a3b8'; c.fillRect(80, FLOOR_Y - 32, 2, 28);
+  c.fillStyle = '#e2e8f0'; c.fillRect(79, FLOOR_Y - 35, 4, 4);
+  c.fillStyle = '#cbd5e1'; c.fillRect(89, FLOOR_Y - 29, 2, 22);
+  c.fillStyle = '#facc15'; c.fillRect(87, FLOOR_Y - 22, 6, 2);
+  c.fillStyle = '#b91c1c'; c.fillRect(82, FLOOR_Y - 19, 8, 9);
+  c.fillStyle = '#facc15'; c.fillRect(85, FLOOR_Y - 17, 2, 5);
+
+  // Right furniture: alchemy bookcase + potions
   c.fillStyle = T.shelf; c.fillRect(390, FLOOR_Y - 38, 36, 38);
   c.fillStyle = T.shelfDark; c.fillRect(393, FLOOR_Y - 35, 30, 10); c.fillRect(393, FLOOR_Y - 21, 30, 10);
   c.fillStyle = '#ef4444'; c.fillRect(396, FLOOR_Y - 31, 4, 6);
   c.fillStyle = '#3b82f6'; c.fillRect(401, FLOOR_Y - 32, 4, 7);
   c.fillStyle = '#22c55e'; c.fillRect(408, FLOOR_Y - 30, 3, 5);
+  c.fillStyle = '#38bdf8'; c.fillRect(414, FLOOR_Y - 32, 4, 7);
   c.fillStyle = '#eab308'; c.fillRect(396, FLOOR_Y - 17, 5, 6);
-  c.fillStyle = '#a855f7'; c.fillRect(413, FLOOR_Y - 18, 4, 7);
+  c.fillStyle = '#a855f7'; c.fillRect(404, FLOOR_Y - 18, 4, 7);
+  c.fillStyle = '#fb923c'; c.fillRect(413, FLOOR_Y - 17, 5, 6);
 
-  // Platforms + support beams
+  // Grounded platforms + support beams ('rune' bridge is drawn dynamically!)
   for (const plat of PLATFORMS) {
+    if (plat.type === 'rune') continue;
     c.fillStyle = T.beam;
     c.fillRect(plat.x + 8, plat.y + 5, 4, FLOOR_Y - plat.y - 5);
     c.fillRect(plat.x + plat.w - 12, plat.y + 5, 4, FLOOR_Y - plat.y - 5);
@@ -1231,11 +1595,11 @@ function prerenderStaticBackground() {
     }
   }
 
-  // Carpet
-  c.fillStyle = T.carpet; c.fillRect(150, FLOOR_Y, 180, 4);
-  c.fillStyle = T.carpetTrim; c.fillRect(150, FLOOR_Y, 6, 4); c.fillRect(324, FLOOR_Y, 6, 4);
+  // Royal hall carpet
+  c.fillStyle = T.carpet; c.fillRect(148, FLOOR_Y, 184, 4);
+  c.fillStyle = T.carpetTrim; c.fillRect(148, FLOOR_Y, 6, 4); c.fillRect(326, FLOOR_Y, 6, 4);
 
-  // Floor
+  // Floor masonry
   c.fillStyle = T.floorFill; c.fillRect(0, FLOOR_Y + 2, WORLD_W, WORLD_H - FLOOR_Y);
   c.fillStyle = T.floorBevel; c.fillRect(0, FLOOR_Y, WORLD_W, 2);
   c.fillStyle = T.floorTile;
@@ -1245,63 +1609,507 @@ function prerenderStaticBackground() {
   }
 }
 
+function drawPromptTag(ctx, x, y, label, accent = '#ffd447') {
+  ctx.save();
+  ctx.font = 'bold 10px "VT323", "Courier New", monospace';
+  ctx.textAlign = 'center';
+  const w = Math.ceil(ctx.measureText(label).width) + 8;
+  const rx = Math.round(x - w / 2);
+  const ry = Math.round(y);
+  ctx.fillStyle = 'rgba(9, 13, 26, 0.86)';
+  ctx.fillRect(rx, ry, w, 12);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(rx + 0.5, ry + 0.5, w - 1, 11);
+  ctx.fillStyle = accent;
+  ctx.fillText(label, Math.round(x), ry + 9);
+  ctx.restore();
+}
+
+function drawPortal(ctx, time, dt) {
+  const realm = PORTAL_REALMS[portalState.realmIdx];
+
+  // Check if any player is close to the portal to awaken it
+  let nearAny = false;
+  if (typeof players !== 'undefined') {
+    for (const p of players.values()) {
+      if (Math.abs(p.x - PORTAL_X) < 52 && Math.abs(p.y - FLOOR_Y) < 48) {
+        nearAny = true;
+        break;
+      }
+    }
+  }
+  const targetAwake = nearAny ? 1 : 0;
+  portalState.awake += (targetAwake - portalState.awake) * Math.min(1, dt * 4.5);
+  if (portalState.surgeFlash > 0) portalState.surgeFlash = Math.max(0, portalState.surgeFlash - dt * 2.2);
+
+  const awake = portalState.awake;
+  const surge = portalState.surgeFlash;
+  const spinSpeed = 1.8 + awake * 2.8 + surge * 5.0;
+
+  // 1. Wide ambient floor & arch aura
+  const auraR = 46 + awake * 16 + surge * 22 + Math.sin(time * 3.2) * 3;
+  const aura = ctx.createRadialGradient(PORTAL_X, PORTAL_Y, 4, PORTAL_X, PORTAL_Y, auraR);
+  aura.addColorStop(0, realm.core + 'aa');
+  aura.addColorStop(0.45, realm.mid + '44');
+  aura.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(PORTAL_X, PORTAL_Y, auraR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Back-half of orbiting levitating rune shards
+  for (let i = 0; i < 6; i++) {
+    const ang = time * (1.3 + awake * 1.4) + (i * Math.PI * 2) / 6;
+    if (Math.sin(ang) >= 0) continue; // front half drawn after vortex
+    const ox = PORTAL_X + Math.cos(ang) * (24 + awake * 4);
+    const oy = PORTAL_Y - 2 + Math.sin(ang) * 7 + Math.sin(time * 3 + i) * 3;
+    ctx.fillStyle = '#090d1a';
+    ctx.fillRect(Math.round(ox) - 2, Math.round(oy) - 3, 4, 6);
+    ctx.fillStyle = realm.outer;
+    ctx.fillRect(Math.round(ox) - 1, Math.round(oy) - 2, 2, 4);
+  }
+
+  // 3. Dimensional doorway clip (inside the stone arch)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(PORTAL_X - 19, 166, 38, FLOOR_Y - 176);
+  ctx.arc(PORTAL_X, 168, 19, Math.PI, 0);
+  ctx.clip();
+
+  // Deep cosmic void backdrop
+  ctx.fillStyle = '#050712';
+  ctx.fillRect(PORTAL_X - 22, 146, 44, 80);
+
+  // Swirling inner radial vortex glow
+  const pulse = 1 + Math.sin(time * 4.2) * 0.08 + awake * 0.14 + surge * 0.25;
+  const vGrad = ctx.createRadialGradient(PORTAL_X, PORTAL_Y - 2, 1, PORTAL_X, PORTAL_Y - 2, 26 * pulse);
+  vGrad.addColorStop(0, '#ffffff');
+  vGrad.addColorStop(0.22, realm.core);
+  vGrad.addColorStop(0.62, realm.mid);
+  vGrad.addColorStop(1, realm.outer);
+  ctx.fillStyle = vGrad;
+  ctx.beginPath();
+  ctx.ellipse(PORTAL_X, PORTAL_Y - 2, 18 * pulse, 28 * pulse, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Spiral pixel tendrils pulled into singularity
+  for (let arm = 0; arm < 4; arm++) {
+    const baseA = time * spinSpeed + (arm * Math.PI) / 2;
+    for (let step = 0; step < 8; step++) {
+      const frac = step / 8;
+      const r = 3 + frac * 16;
+      const a = baseA - frac * 2.1;
+      const sx = PORTAL_X + Math.cos(a) * r * 0.95;
+      const sy = (PORTAL_Y - 2) + Math.sin(a) * r * 1.45;
+      ctx.fillStyle = step < 3 ? '#ffffff' : (step % 2 === 0 ? realm.core : realm.spark);
+      ctx.fillRect(Math.round(sx), Math.round(sy), step < 3 ? 2 : 1.5, step < 3 ? 2 : 1.5);
+    }
+  }
+
+  // Counter-rotating arcane rune rings
+  ctx.strokeStyle = realm.core;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(PORTAL_X, PORTAL_Y - 2, 14, 22, 0, time * spinSpeed, time * spinSpeed + Math.PI * 1.35);
+  ctx.stroke();
+
+  ctx.strokeStyle = realm.rune;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(PORTAL_X, PORTAL_Y - 2, 9, 15, 0, -time * spinSpeed * 1.4, -time * spinSpeed * 1.4 + Math.PI * 1.25);
+  ctx.stroke();
+
+  // Bright vertical rift tear at center
+  const tearH = 10 + awake * 6 + Math.sin(time * 9) * 2;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(PORTAL_X - 1, Math.round(PORTAL_Y - 2 - tearH / 2), 2, Math.round(tearH));
+  ctx.restore();
+
+  // 4. Illuminated carved runes on both stone pillars + keystone crystal
+  for (let r = 0; r < 4; r++) {
+    const ry = FLOOR_Y - 20 - r * 14;
+    const wave = 0.45 + 0.55 * Math.sin(time * 4.5 - r * 0.9);
+    ctx.globalAlpha = Math.min(1, 0.35 + wave * 0.45 + awake * 0.4);
+    ctx.fillStyle = realm.rune;
+    ctx.fillRect(PORTAL_X - 25, ry, 2, 4);
+    ctx.fillRect(PORTAL_X + 23, ry, 2, 4);
+  }
+  ctx.globalAlpha = 1;
+
+  // Dais step energy strip
+  ctx.fillStyle = realm.rune;
+  ctx.globalAlpha = 0.5 + awake * 0.45;
+  ctx.fillRect(PORTAL_X - 18, FLOOR_Y - 8, 36, 1);
+  ctx.globalAlpha = 1;
+
+  // Keystone diamond crystal at top of arch (x=240, y=143)
+  ctx.fillStyle = realm.mid;
+  ctx.fillRect(PORTAL_X - 2, 140, 4, 6);
+  ctx.fillRect(PORTAL_X - 3, 141, 6, 4);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(PORTAL_X - 1, 141, 2, 2);
+
+  // 5. Front-half of orbiting levitating rune shards
+  for (let i = 0; i < 6; i++) {
+    const ang = time * (1.3 + awake * 1.4) + (i * Math.PI * 2) / 6;
+    if (Math.sin(ang) < 0) continue;
+    const ox = PORTAL_X + Math.cos(ang) * (24 + awake * 4);
+    const oy = PORTAL_Y - 2 + Math.sin(ang) * 7 + Math.sin(time * 3 + i) * 3;
+    ctx.fillStyle = '#090d1a';
+    ctx.fillRect(Math.round(ox) - 2, Math.round(oy) - 3, 4, 6);
+    ctx.fillStyle = realm.core;
+    ctx.fillRect(Math.round(ox) - 1, Math.round(oy) - 2, 2, 4);
+  }
+
+  // Rising rift sparks
+  if (Math.random() < dt * (5 + awake * 16)) {
+    particles.push({
+      x: PORTAL_X + (Math.random() - 0.5) * 30,
+      y: FLOOR_Y - 10 - Math.random() * 24,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -22 - Math.random() * 26,
+      size: Math.random() > 0.5 ? 2 : 1.5,
+      life: 1, decay: 1.5, gravity: 0,
+      color: Math.random() > 0.4 ? realm.spark : '#ffffff',
+      kind: 'square'
+    });
+  }
+
+  // Interactive prompt when local knight stands at the portal
+  if (typeof localPlayer !== 'undefined' &&
+      Math.abs(localPlayer.x - PORTAL_X) < 28 &&
+      Math.abs(localPlayer.y - FLOOR_Y) < 22) {
+    drawPromptTag(ctx, PORTAL_X, 123 + Math.sin(time * 5) * 1.5, '[E] RIFT SURGE • ' + realm.name.toUpperCase(), realm.spark);
+  }
+}
+
 function drawLobbyBackground(ctx, time, dt) {
   ctx.drawImage(bgCanvas, 0, 0);
 
-  // Twinkling stars / daytime sparkle (clipped to windows)
+  // 1. Window stars, drifting clouds, mullion crossbars & light shafts
   for (const wx of WINDOWS) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(wx - 18, 27, 36, 71);
+    ctx.rect(wx - 17, 44, 34, 53);
+    ctx.arc(wx, 44, 17, Math.PI, 0);
     ctx.clip();
+
     for (const s of STARS) {
-      if (s.x > wx - 16 && s.x < wx + 16 && s.y > 30 && s.y < 94) {
+      if (s.x > wx - 16 && s.x < wx + 16 && s.y > 28 && s.y < 76) {
         const tw = 0.4 + 0.6 * Math.sin(time * 3 + s.phase);
-        if (themeName === 'dark') {
-          ctx.fillStyle = 'rgba(224, 242, 254, ' + tw + ')';
-        } else {
-          ctx.fillStyle = 'rgba(255, 243, 176, ' + (0.3 + tw * 0.5) + ')';
-        }
+        ctx.fillStyle = themeName === 'dark'
+          ? 'rgba(224, 242, 254, ' + tw + ')'
+          : 'rgba(255, 248, 196, ' + (0.25 + tw * 0.45) + ')';
         ctx.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
       }
     }
+
+    // Drifting pixel clouds inside window panes
+    for (const cl of CLOUDS) {
+      const cx = ((cl.x + time * cl.speed) % (WORLD_W + 40)) - 20;
+      if (cx + cl.w > wx - 20 && cx < wx + 20) {
+        ctx.fillStyle = themeName === 'dark' ? 'rgba(148, 163, 184, 0.22)' : 'rgba(255, 255, 255, 0.72)';
+        ctx.fillRect(Math.round(cx), cl.y, cl.w, 3);
+        ctx.fillRect(Math.round(cx) + 3, cl.y - 2, cl.w - 6, 2);
+      }
+    }
+    ctx.restore();
+
+    // Mullion crossbars drawn crisp over sky & clouds
+    ctx.fillStyle = T.windowMullion;
+    ctx.fillRect(wx - 1, 27, 2, 71);
+    ctx.fillRect(wx - 18, 68, 36, 2);
+
+    // Subtle diagonal moonlight / sunbeam shaft
+    ctx.save();
+    ctx.fillStyle = themeName === 'dark' ? 'rgba(186, 230, 253, 0.035)' : 'rgba(255, 243, 176, 0.13)';
+    ctx.beginPath();
+    ctx.moveTo(wx - 16, 98);
+    ctx.lineTo(wx + 16, 98);
+    ctx.lineTo(wx + 44, FLOOR_Y);
+    ctx.lineTo(wx + 4, FLOOR_Y);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
 
-  // Portal energy
-  const portalX = 240, portalY = 192;
-  const pulse = 1 + Math.sin(time * 3) * 0.08;
-  const grad = ctx.createRadialGradient(portalX, portalY, 2, portalX, portalY, 24 * pulse);
-  grad.addColorStop(0, T.portalGrad[0]);
-  grad.addColorStop(0.5, T.portalGrad[1]);
-  grad.addColorStop(1, T.portalGrad[2]);
-  ctx.fillStyle = grad;
-  ctx.beginPath(); ctx.ellipse(portalX, portalY, 16 * pulse, 24 * pulse, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = T.runeRing; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.ellipse(portalX, portalY, 13, 21, 0, time * 2, time * 2 + Math.PI * 1.3); ctx.stroke();
+  // 2. Swaying Guild Banners on inner columns & ceiling chains
+  const realm = PORTAL_REALMS[portalState.realmIdx];
+  for (const bx of [200, 276]) {
+    const sway = Math.sin(time * 2.1 + bx * 0.05) * 1.6;
+    // Gold crossbar
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(bx - 7, 28, 14, 2);
+    // Banner cloth
+    ctx.fillStyle = '#991b1b';
+    ctx.beginPath();
+    ctx.moveTo(bx - 5, 30);
+    ctx.lineTo(bx + 5, 30);
+    ctx.lineTo(bx + 5 + sway, 62);
+    ctx.lineTo(bx + sway * 1.2, 70);
+    ctx.lineTo(bx - 5 + sway, 62);
+    ctx.closePath();
+    ctx.fill();
+    // Trim & emblem
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(Math.round(bx - 1 + sway * 0.5), 40, 2, 10);
+    ctx.fillRect(Math.round(bx - 3 + sway * 0.5), 43, 6, 2);
+  }
 
-  // Torches
+  // Hanging ceiling iron chains above upper rune bridge
+  for (const cx of [212, 268]) {
+    for (let cy = 8; cy < 34; cy += 4) {
+      ctx.fillStyle = cy % 8 === 0 ? '#475569' : '#1e293b';
+      ctx.fillRect(cx, cy, 2, 3);
+    }
+  }
+
+  // 3. Levitating Upper Rune Bridge (platform type 'rune')
+  for (const plat of PLATFORMS) {
+    if (plat.type !== 'rune') continue;
+    const hover = Math.sin(time * 2.6) * 1.2;
+    const py = Math.round(plat.y + hover);
+    // Stone slab
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(plat.x - 1, py - 1, plat.w + 2, 8);
+    ctx.fillStyle = T.stone[0]; ctx.fillRect(plat.x, py, plat.w, 6);
+    ctx.fillStyle = T.stone[1]; ctx.fillRect(plat.x + 2, py, plat.w - 4, 2);
+    // Glowing rune inlays along bridge face
+    ctx.fillStyle = realm.rune;
+    for (let rx = plat.x + 8; rx < plat.x + plat.w - 6; rx += 14) {
+      ctx.fillRect(rx, py + 2, 4, 2);
+    }
+    // Floating crystal thrusters underneath
+    ctx.fillStyle = realm.mid;
+    ctx.fillRect(plat.x + 12, py + 7, 4, 3);
+    ctx.fillRect(plat.x + plat.w - 16, py + 7, 4, 3);
+  }
+
+  // 4. Ancient Rift Portal
+  drawPortal(ctx, time, dt);
+
+  // 5. Torches + iron sconces + rising pixel embers
   for (const t of TORCHES) {
     const flicker = Math.sin(time * 18 + t.x) * 1.5;
-    const glow = ctx.createRadialGradient(t.x, t.y - 3, 2, t.x, t.y - 3, 44 + flicker * 2);
+    const glow = ctx.createRadialGradient(t.x, t.y - 3, 2, t.x, t.y - 3, 42 + flicker * 2);
     glow.addColorStop(0, T.torchGlow[0]);
     glow.addColorStop(0.5, T.torchGlow[1]);
     glow.addColorStop(1, T.torchGlow[2]);
     ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(t.x, t.y - 3, 46, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = T.flame[0]; ctx.fillRect(t.x - 3, t.y - 6, 6, 6);
-    ctx.fillStyle = T.flame[1]; ctx.fillRect(t.x - 2, t.y - 7 - Math.abs(flicker) * 0.5, 4, 5);
+    ctx.beginPath(); ctx.arc(t.x, t.y - 3, 44, 0, Math.PI * 2); ctx.fill();
+
+    // Iron wall sconce
+    ctx.fillStyle = '#334155'; ctx.fillRect(t.x - 2, t.y, 4, 6);
+    ctx.fillStyle = '#475569'; ctx.fillRect(t.x - 4, t.y - 1, 8, 2);
+
+    // Pixel flame
+    ctx.fillStyle = T.flame[0]; ctx.fillRect(t.x - 3, t.y - 6, 6, 5);
+    ctx.fillStyle = T.flame[1]; ctx.fillRect(t.x - 2, t.y - 8 - Math.abs(flicker) * 0.5, 4, 5);
     ctx.fillStyle = T.flame[2]; ctx.fillRect(t.x - 1, t.y - 4, 2, 2);
+
+    if (Math.random() < dt * 2.2) {
+      particles.push({
+        x: t.x + (Math.random() - 0.5) * 4, y: t.y - 8,
+        vx: (Math.random() - 0.5) * 8, vy: -14 - Math.random() * 12,
+        size: 1, life: 1, decay: 1.9, gravity: 0,
+        color: T.flame[1], kind: 'square'
+      });
+    }
   }
 
-  // Dust motes
+  // 6. Ambient dust motes
   for (const m of DUST_MOTES) {
     m.x += m.vx * dt; m.y += m.vy * dt;
-    if (m.y < 10) m.y = FLOOR_Y - 10;
+    if (m.y < 12) m.y = FLOOR_Y - 10;
     if (m.x < 0) m.x = WORLD_W;
     if (m.x > WORLD_W) m.x = 0;
     ctx.fillStyle = T.dust + m.alpha + ')';
     ctx.fillRect(m.x, m.y, m.size, m.size);
+  }
+}
+
+function updateAndDrawLobbyProps(ctx, time, dt) {
+  // 1. Dungeon Floor Spike Trap (x = 318) — lets anyone test the hurt animation!
+  spikeTrap.cycle = (spikeTrap.cycle + dt) % spikeTrap.period;
+  const cPhase = spikeTrap.cycle;
+  const isWarn = cPhase >= 3.4 && cPhase < 4.2;
+  const isUp   = cPhase >= 4.2 && cPhase < 5.0;
+
+  // Iron grate base
+  const sx = spikeTrap.x - spikeTrap.w / 2;
+  ctx.fillStyle = '#1e293b'; ctx.fillRect(sx, FLOOR_Y - 2, spikeTrap.w, 3);
+  ctx.fillStyle = '#475569'; ctx.fillRect(sx + 1, FLOOR_Y - 2, spikeTrap.w - 2, 1);
+
+  for (let i = 0; i < 4; i++) {
+    const tx = sx + 3 + i * 4.5;
+    ctx.fillStyle = '#090b10';
+    ctx.fillRect(Math.round(tx), FLOOR_Y - 1, 3, 2);
+    if (isWarn) {
+      ctx.fillStyle = (Math.floor(time * 16) % 2 === 0) ? '#facc15' : '#cbd5e1';
+      ctx.fillRect(Math.round(tx), FLOOR_Y - 4, 2, 3);
+    } else if (isUp) {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(Math.round(tx), FLOOR_Y - 9, 2, 8);
+      ctx.fillStyle = '#f87171';
+      ctx.fillRect(Math.round(tx), FLOOR_Y - 10, 2, 2);
+    }
+  }
+
+  // Trigger hurt animation if local knight stands on extended spikes
+  if (isUp && typeof localPlayer !== 'undefined' && localPlayer.hurtTimer <= 0) {
+    if (Math.abs(localPlayer.x - spikeTrap.x) < 13 && Math.abs(localPlayer.y - FLOOR_Y) < 6) {
+      const dir = localPlayer.x < spikeTrap.x ? -1 : 1;
+      if (localPlayer.hurt(dir, 'SPIKED!')) {
+        broadcast({ type: 'ACTION', action: 'SELF_HURT', dir, label: 'SPIKED!' });
+      }
+    }
+  }
+
+  // 2. Bubbling Alchemy Cauldron (x = 436) & Potion Shelf prompt
+  const caulX = 438;
+  ctx.fillStyle = '#1e293b'; ctx.fillRect(caulX - 7, FLOOR_Y - 11, 14, 10);
+  ctx.fillStyle = '#334155'; ctx.fillRect(caulX - 8, FLOOR_Y - 13, 16, 3);
+  ctx.fillStyle = '#0f172a'; ctx.fillRect(caulX - 5, FLOOR_Y - 2, 3, 2); ctx.fillRect(caulX + 2, FLOOR_Y - 2, 3, 2);
+  // Glowing brew surface
+  const brewColor = Math.sin(time * 2) > 0 ? '#4ade80' : '#38bdf8';
+  ctx.fillStyle = brewColor;
+  ctx.fillRect(caulX - 6, FLOOR_Y - 13, 12, 2);
+  if (Math.random() < dt * 3.5) {
+    particles.push({
+      x: caulX + (Math.random() - 0.5) * 8, y: FLOOR_Y - 14,
+      vx: (Math.random() - 0.5) * 5, vy: -12 - Math.random() * 10,
+      size: 1.5, life: 1, decay: 1.6, gravity: 0,
+      color: brewColor, kind: 'ring'
+    });
+  }
+  if (typeof localPlayer !== 'undefined' &&
+      Math.abs(localPlayer.x - POTION_X) < 26 &&
+      Math.abs(localPlayer.y - FLOOR_Y) < 20) {
+    drawPromptTag(ctx, POTION_X + 6, FLOOR_Y - 52 + Math.sin(time * 5) * 1.5, '[E] DRINK POTION', '#4ade80');
+  }
+
+  // 3. Straw Knight Training Dummy (x = 116)
+  const angAcc = -175 * trainingDummy.angle - 9.5 * trainingDummy.angVel;
+  trainingDummy.angVel += angAcc * dt;
+  trainingDummy.angle += trainingDummy.angVel * dt;
+  if (trainingDummy.flash > 0) trainingDummy.flash = Math.max(0, trainingDummy.flash - dt * 5);
+  if (trainingDummy.comboTimer > 0) {
+    trainingDummy.comboTimer -= dt;
+    if (trainingDummy.comboTimer <= 0) trainingDummy.combo = 0;
+  }
+
+  ctx.save();
+  // Pedestal shadow & base
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(trainingDummy.x, FLOOR_Y + 1, 10, 3, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#3f2412'; ctx.fillRect(trainingDummy.x - 7, FLOOR_Y - 3, 14, 3);
+
+  ctx.translate(trainingDummy.x, FLOOR_Y - 2);
+  ctx.rotate(trainingDummy.angle);
+  const dFlash = trainingDummy.flash > 0.35;
+  // Wooden pole + crossbar arms
+  ctx.fillStyle = dFlash ? '#ffffff' : '#784b2a';
+  ctx.fillRect(-1.5, -24, 3, 24);
+  ctx.fillRect(-9, -17, 18, 3);
+  // Burlap sack torso
+  ctx.fillStyle = '#090b10'; ctx.fillRect(-6, -20, 12, 12);
+  ctx.fillStyle = dFlash ? '#ffffff' : '#d97706'; ctx.fillRect(-5, -19, 10, 10);
+  // Painted target ring
+  if (!dFlash) {
+    ctx.fillStyle = '#dc2626'; ctx.fillRect(-3, -16, 6, 5);
+    ctx.fillStyle = '#fef3c7'; ctx.fillRect(-1.5, -15, 3, 3);
+  }
+  // Crooked iron bucket helm
+  ctx.fillStyle = '#090b10'; ctx.fillRect(-6, -29, 12, 9);
+  ctx.fillStyle = dFlash ? '#ffffff' : '#64748b'; ctx.fillRect(-5, -28, 10, 7);
+  ctx.fillStyle = '#090b10'; ctx.fillRect(-3, -25, 7, 2);
+  ctx.restore();
+
+  // 4. Lobby Pet Cat "Chilly"
+  lobbyCat.timer -= dt;
+  if (lobbyCat.heartTimer > 0) lobbyCat.heartTimer -= dt;
+  if (lobbyCat.timer <= 0) {
+    const r = Math.random();
+    if (r < 0.38) {
+      lobbyCat.state = 'walk';
+      lobbyCat.facing = lobbyCat.x < 165 ? 1 : lobbyCat.x > 285 ? -1 : (Math.random() < 0.5 ? 1 : -1);
+      lobbyCat.vx = lobbyCat.facing * (18 + Math.random() * 14);
+      lobbyCat.timer = 1.4 + Math.random() * 1.8;
+    } else if (r < 0.72) {
+      lobbyCat.state = 'idle';
+      lobbyCat.vx = 0;
+      lobbyCat.timer = 1.6 + Math.random() * 2.0;
+    } else {
+      lobbyCat.state = 'nap';
+      lobbyCat.vx = 0;
+      lobbyCat.timer = 3.2 + Math.random() * 2.5;
+    }
+  }
+  lobbyCat.x += lobbyCat.vx * dt;
+  lobbyCat.y += lobbyCat.vy * dt;
+  if (lobbyCat.y < FLOOR_Y) {
+    lobbyCat.vy += GRAVITY * 0.8 * dt;
+    if (lobbyCat.y >= FLOOR_Y) { lobbyCat.y = FLOOR_Y; lobbyCat.vy = 0; lobbyCat.vx *= 0.3; }
+  }
+  lobbyCat.x = Math.max(145, Math.min(300, lobbyCat.x));
+  if (lobbyCat.vx > 2) lobbyCat.facing = 1;
+  else if (lobbyCat.vx < -2) lobbyCat.facing = -1;
+
+  // Draw Chilly
+  ctx.save();
+  const cx = Math.round(lobbyCat.x);
+  const cy = Math.round(lobbyCat.y);
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.fillRect(cx - 5, FLOOR_Y, 10, 2);
+  ctx.translate(cx, cy);
+  ctx.scale(lobbyCat.facing, 1);
+
+  if (lobbyCat.state === 'nap' && lobbyCat.vy === 0) {
+    // Curled sleeping kitty
+    ctx.fillStyle = '#090b10'; ctx.fillRect(-5, -6, 10, 6);
+    ctx.fillStyle = '#334155'; ctx.fillRect(-4, -5, 8, 4);
+    ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, -4, 3, 3);
+    // Tiny floating 'z'
+    if (Math.floor(time * 2) % 2 === 0) {
+      ctx.scale(lobbyCat.facing, 1);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '9px "VT323", monospace';
+      ctx.fillText('z', 4, -8 - (time * 4 % 4));
+    }
+  } else {
+    const hop = lobbyCat.state === 'walk' ? Math.abs(Math.sin(time * 12)) * 1.5 : 0;
+    const tailWag = Math.sin(time * 7) * 1.5;
+    ctx.translate(0, -hop);
+    // Tail
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-6, -6 + tailWag * 0.4, 2, 4);
+    ctx.fillRect(-7, -8 + tailWag * 0.6, 2, 3);
+    // Body & white belly
+    ctx.fillStyle = '#090b10'; ctx.fillRect(-4, -7, 8, 6);
+    ctx.fillStyle = '#334155'; ctx.fillRect(-3, -6, 6, 5);
+    ctx.fillStyle = '#f8fafc'; ctx.fillRect(-1, -4, 4, 3);
+    // Head + pointy ears
+    ctx.fillStyle = '#090b10'; ctx.fillRect(-2, -12, 7, 6);
+    ctx.fillStyle = '#334155'; ctx.fillRect(-1, -11, 5, 5);
+    ctx.fillRect(-1, -13, 2, 2); ctx.fillRect(3, -13, 2, 2);
+    // Pink nose & golden eyes
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(1, -10, 1, 1.5); ctx.fillRect(3.2, -10, 1, 1.5);
+    ctx.fillStyle = '#fb7185';
+    ctx.fillRect(2.5, -8.5, 1, 1);
+  }
+  ctx.restore();
+
+  if (lobbyCat.heartTimer > 0) {
+    ctx.save();
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('❤️', cx, cy - 16 - (1.2 - lobbyCat.heartTimer) * 6);
+    ctx.restore();
+  } else if (typeof localPlayer !== 'undefined' &&
+             Math.abs(localPlayer.x - lobbyCat.x) < 20 &&
+             Math.abs(localPlayer.y - FLOOR_Y) < 18) {
+    drawPromptTag(ctx, cx, cy - 26, '[E] PET CHILLY', '#fda4af');
   }
 }
 
@@ -1422,6 +2230,7 @@ function setupDataConnection(conn) {
       name: localPlayer.name,
       x: localPlayer.x,
       y: localPlayer.y,
+      realmIdx: portalState.realmIdx,
       peers: Array.from(connections.keys())
     });
   });
@@ -1476,6 +2285,9 @@ function handleNetMessage(peerId, data) {
       appendLog(null, p.name + ' entered the dungeon!', null, true);
       showToast(p.name + ' connected!');
     }
+    if (typeof data.realmIdx === 'number') {
+      portalState.realmIdx = Math.abs(data.realmIdx) % PORTAL_REALMS.length;
+    }
     if (Array.isArray(data.peers)) {
       for (const otherId of data.peers) {
         if (otherId !== myId && !connections.has(otherId)) connectToPeer(otherId);
@@ -1502,9 +2314,28 @@ function handleNetMessage(peerId, data) {
     }
   } else if (data.type === 'ACTION') {
     const p = players.get(peerId);
-    if (p) {
+    if (data.action === 'HURT_TARGET') {
+      const victim = players.get(data.targetId);
+      if (victim) victim.hurt(data.dir, '-10');
+    } else if (data.action === 'DUMMY_HIT') {
+      whackDummy(data.dir || 1, data.dmg || 12, !!data.isCrit, true);
+    } else if (data.action === 'PORTAL_SURGE') {
+      if (typeof data.realmIdx === 'number') {
+        portalState.realmIdx = Math.abs(data.realmIdx) % PORTAL_REALMS.length;
+      }
+      portalState.surgeFlash = 1;
+      const realm = PORTAL_REALMS[portalState.realmIdx];
+      spawnBurst(PORTAL_X, PORTAL_Y, realm.spark, 14);
+      SFX.portal();
+    } else if (data.action === 'PET_CAT') {
+      lobbyCat.heartTimer = 1.2;
+      lobbyCat.vy = -95;
+      lobbyCat.state = 'idle';
+    } else if (p) {
       if (data.action === 'SWING') p.swingWeapon();
       if (data.action === 'EMOTE') p.triggerEmote(data.emote);
+      if (data.action === 'SELF_HURT') p.hurt(data.dir, data.label || 'OUCH!');
+      if (data.action === 'BUFF') p.applyBuff(data.buff);
     }
   }
 }
@@ -1668,6 +2499,52 @@ function triggerEmote(icon) {
   broadcast({ type: 'ACTION', action: 'EMOTE', emote: icon });
 }
 
+function interactLobby() {
+  initSfx();
+  // 1. Ancient Rift Portal: attune realm & launch upward onto the Rune Bridge!
+  if (Math.abs(localPlayer.x - PORTAL_X) < 30 && Math.abs(localPlayer.y - FLOOR_Y) < 24) {
+    portalState.realmIdx = (portalState.realmIdx + 1) % PORTAL_REALMS.length;
+    portalState.surgeFlash = 1;
+    const realm = PORTAL_REALMS[portalState.realmIdx];
+    localPlayer.vy = -425;
+    localPlayer.isGrounded = false;
+    localPlayer.scaleY = 1.46;
+    localPlayer.scaleX = 0.68;
+    SFX.portal();
+    addShake(2.6);
+    spawnBurst(PORTAL_X, PORTAL_Y, realm.spark, 16);
+    spawnFloatText(PORTAL_X, PORTAL_Y - 34, realm.name.toUpperCase() + '!', realm.spark);
+    showToast('Rift attuned: ' + realm.name);
+    broadcast({ type: 'ACTION', action: 'PORTAL_SURGE', realmIdx: portalState.realmIdx });
+    return;
+  }
+
+  // 2. Alchemy Potion Shelf: drink a random lobby buff!
+  if (Math.abs(localPlayer.x - POTION_X) < 28 && Math.abs(localPlayer.y - FLOOR_Y) < 22) {
+    const picked = POTION_BUFFS[Math.floor(Math.random() * POTION_BUFFS.length)];
+    localPlayer.applyBuff(picked.id);
+    SFX.potion();
+    showToast('Drank ' + picked.label);
+    broadcast({ type: 'ACTION', action: 'BUFF', buff: picked.id });
+    return;
+  }
+
+  // 3. Pet Chilly the Lobby Cat!
+  if (Math.abs(localPlayer.x - lobbyCat.x) < 24 && Math.abs(localPlayer.y - FLOOR_Y) < 20) {
+    lobbyCat.heartTimer = 1.2;
+    lobbyCat.vy = -105;
+    lobbyCat.vx = 0;
+    lobbyCat.state = 'idle';
+    lobbyCat.timer = 2.2;
+    SFX.meow();
+    spawnFloatText(lobbyCat.x, lobbyCat.y - 18, 'PURR ♥', '#fda4af');
+    broadcast({ type: 'ACTION', action: 'PET_CAT' });
+    return;
+  }
+
+  showToast('Move near the Portal, Potions, or Chilly to interact!');
+}
+
 const keys = {};
 const isInputFocused = () => ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
 
@@ -1676,13 +2553,21 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') document.activeElement.blur();
     return;
   }
+  if (e.repeat && ['f', 'e', 'h', 'm'].includes(e.key.toLowerCase())) return;
   initSfx();
   const k = e.key.toLowerCase();
   keys[k] = true;
 
   if (k === ' ' || k === 'w' || k === 'arrowup') { localPlayer.requestJump(); e.preventDefault(); }
   else if (k === 's' || k === 'arrowdown') { if (localPlayer.y < FLOOR_Y) localPlayer.dropThroughTimer = 0.22; }
-  else if (k === 'f') { localPlayer.swingWeapon(); broadcast({ type: 'ACTION', action: 'SWING' }); }
+  else if (k === 'f') { if (localPlayer.swingWeapon()) broadcast({ type: 'ACTION', action: 'SWING' }); }
+  else if (k === 'e') { interactLobby(); }
+  else if (k === 'h') {
+    const dir = -localPlayer.facing;
+    if (localPlayer.hurt(dir, 'OUCH!')) {
+      broadcast({ type: 'ACTION', action: 'SELF_HURT', dir, label: 'OUCH!' });
+    }
+  }
   else if (k === 'm') { toggleMic(); }
   else if (k === '1') triggerEmote('⚔️');
   else if (k === '2') triggerEmote('❤️');
@@ -1740,8 +2625,9 @@ document.querySelectorAll('[data-jump="1"]').forEach(b => bindTouch(
   () => { keys['w'] = false; if (localPlayer.vy < -140) localPlayer.vy *= 0.55; }
 ));
 document.querySelectorAll('[data-act="swing"]').forEach(b => bindTouch(b, () => {
-  localPlayer.swingWeapon(); broadcast({ type: 'ACTION', action: 'SWING' });
+  if (localPlayer.swingWeapon()) broadcast({ type: 'ACTION', action: 'SWING' });
 }));
+document.querySelectorAll('[data-act="interact"]').forEach(b => bindTouch(b, () => interactLobby()));
 document.querySelectorAll('[data-act="mic"]').forEach(b => bindTouch(b, () => toggleMic()));
 document.querySelectorAll('[data-act="emote"]').forEach(b => bindTouch(b, () => triggerEmote('👋')));
 
@@ -1760,23 +2646,40 @@ function gameLoop(now) {
   lastTime = now;
   const elapsed = now / 1000;
 
-  // Local movement
-  if (!isInputFocused()) {
-    const accel = localPlayer.isGrounded ? CONFIG.GROUND_ACCEL : CONFIG.AIR_ACCEL;
+  // Local movement (respecting Speed Tonic buff & brief knockback stun)
+  if (!isInputFocused() && localPlayer.hurtTimer < 0.36) {
+    const speedMult = localPlayer.buff === 'speed' ? 1.45 : 1;
+    const maxSpd = CONFIG.MAX_SPEED * speedMult;
+    const accel = (localPlayer.isGrounded ? CONFIG.GROUND_ACCEL : CONFIG.AIR_ACCEL) * speedMult;
     if (keys['a'] || keys['arrowleft'])  localPlayer.vx -= accel * dt;
     if (keys['d'] || keys['arrowright']) localPlayer.vx += accel * dt;
-    localPlayer.vx = Math.max(-CONFIG.MAX_SPEED, Math.min(CONFIG.MAX_SPEED, localPlayer.vx));
+    if (localPlayer.hurtTimer <= 0) {
+      localPlayer.vx = Math.max(-maxSpd, Math.min(maxSpd, localPlayer.vx));
+    }
   }
 
   monitorMic();
 
+  // Pixel-snapped camera screen shake
+  ctx.save();
+  if (screenShake > 0.05) {
+    const sx = Math.round((Math.random() - 0.5) * 2 * screenShake);
+    const sy = Math.round((Math.random() - 0.5) * 2 * screenShake);
+    ctx.translate(sx, sy);
+    screenShake = Math.max(0, screenShake - dt * 18);
+  } else {
+    screenShake = 0;
+  }
+
   drawLobbyBackground(ctx, elapsed, dt);
+  updateAndDrawLobbyProps(ctx, elapsed, dt);
 
   // Particles
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.x += p.vx * dt;
     p.y += p.vy * dt;
+    if (p.gravity) p.vy += p.gravity * dt;
     p.life -= p.decay * dt;
     if (p.life <= 0) { particles.splice(i, 1); continue; }
 
@@ -1791,6 +2694,11 @@ function gameLoop(now) {
       const startA = p.facing === 1 ? -1.1 : Math.PI - 1.1;
       ctx.arc(p.x - p.facing * 6, p.y, 12, startA, startA + 2.2);
       ctx.stroke();
+    } else if (p.kind === 'cross') {
+      const r = Math.round(p.size * p.life);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(Math.round(p.x) - r, Math.round(p.y) - 1, r * 2, 2);
+      ctx.fillRect(Math.round(p.x) - 1, Math.round(p.y) - r, 2, r * 2);
     } else {
       ctx.fillStyle = p.color;
       ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
@@ -1804,6 +2712,29 @@ function gameLoop(now) {
     player.update(dt, player.id === myId);
     player.draw(ctx);
   }
+
+  // Floating combat / action numbers
+  for (let i = floatingTexts.length - 1; i >= 0; i--) {
+    const ft = floatingTexts[i];
+    ft.y += ft.vy * dt;
+    ft.vy *= Math.pow(0.18, dt);
+    ft.life -= ft.decay * dt;
+    if (ft.life <= 0) { floatingTexts.splice(i, 1); continue; }
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, ft.life * 1.6);
+    ctx.font = 'bold 11px "VT323", "Courier New", monospace';
+    ctx.textAlign = 'center';
+    const rx = Math.round(ft.x);
+    const ry = Math.round(ft.y);
+    ctx.fillStyle = '#090b10';
+    ctx.fillText(ft.text, rx + 1, ry + 1);
+    ctx.fillText(ft.text, rx - 1, ry);
+    ctx.fillStyle = ft.color;
+    ctx.fillText(ft.text, rx, ry);
+    ctx.restore();
+  }
+
+  ctx.restore(); // end screenShake transform
 
   // Broadcast state at ~NET_HZ
   netAccum += dt;
