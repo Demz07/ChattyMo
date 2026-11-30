@@ -248,6 +248,42 @@
     }
     .touch-btn:active { background: rgba(56,126,196,0.85); }
     @media (pointer: coarse) { #touch-controls { display: flex; } }
+
+    /* ---------- Light lobby theme ---------- */
+    body.theme-light {
+      --panel-bg: #f4efe1;
+      --border: #9c8f70;
+      --border-light: #b6a883;
+      --text: #1c1a14;
+      --muted: #6a6048;
+      background: radial-gradient(circle at center, #ece6d4 0%, #cfc7b1 100%);
+    }
+    body.theme-light input,
+    body.theme-light button {
+      background: #e7e0cd; color: #1c1a14; border-color: #9c8f70;
+    }
+    body.theme-light input:focus { border-color: #c98a2b; background: #f3eedd; }
+    body.theme-light button:hover { background: #d8cfb6; }
+    body.theme-light button.btn-primary { background: #caa24a; border-color: #a07c25; }
+    body.theme-light button.btn-primary:hover { background: #d8b25a; }
+    body.theme-light .hud-card,
+    body.theme-light #chat-log { color: #1c1a14; }
+    body.theme-light #chat-log { background: rgba(244,239,225,0.8); border-color: rgba(156,143,112,0.7); }
+    body.theme-light #vignette { box-shadow: inset 0 0 90px 18px rgba(120,100,60,0.35); }
+
+    /* ---------- Splash "How to play" ---------- */
+    .splash-help {
+      text-align: left; font-size: 15px; line-height: 1.5; color: var(--muted);
+      background: rgba(0,0,0,0.28); border: 1px solid var(--border); padding: 8px 10px; margin-bottom: 14px;
+    }
+    body.theme-light .splash-help { background: rgba(255,255,255,0.4); }
+    .splash-help-title {
+      font-family: var(--pixel-font); font-size: 9px; color: var(--cyan);
+      margin-bottom: 6px; letter-spacing: 1px;
+    }
+    .splash-help ul { list-style: none; padding: 0; margin: 0; }
+    .splash-help li { margin-bottom: 2px; }
+    .splash-help b { color: var(--text); }
   </style>
 </head>
 <body>
@@ -279,6 +315,7 @@
       <button id="deafen-btn" title="Mute/Unmute Incoming Voice">&#128266;</button>
       <button id="sfx-btn" title="Toggle 8-bit Sound Effects">&#127925;</button>
       <button id="crt-btn" title="Toggle CRT Scanlines">CRT</button>
+      <button id="theme-btn" title="Toggle Lobby Theme">🌙</button>
     </div>
   </div>
 
@@ -329,6 +366,16 @@
         <button id="splash-join" class="btn-primary">Join</button>
       </div>
       <div class="splash-hint">Your room code: <span id="splash-room">...</span></div>
+      <div class="splash-help">
+        <div class="splash-help-title">HOW TO PLAY</div>
+        <ul>
+          <li><b>A / D</b> or <b>&larr; / &rarr;</b> &mdash; Move</li>
+          <li><b>W / Space</b> &mdash; Jump &bull; <b>S / &darr;</b> &mdash; Drop through platform</li>
+          <li><b>F</b> &mdash; Swing weapon &bull; <b>1&ndash;4</b> &mdash; Emotes</li>
+          <li><b>M</b> &mdash; Mic &bull; <b>Enter</b> &mdash; Chat</li>
+          <li>Share your <b>Room Code</b> or <b>Invite</b> link to play with friends.</li>
+        </ul>
+      </div>
       <button id="splash-enter" class="btn-primary big">&#9654; ENTER LOBBY</button>
     </div>
   </div>
@@ -1053,11 +1100,70 @@ bgCanvas.height = WORLD_H;
 const bgCtx = bgCanvas.getContext('2d');
 bgCtx.imageSmoothingEnabled = false;
 
+/* Lobby colour themes. The whole environment repaints from these palettes so
+   the "dark dungeon" and "light arcane" lobbies are fully themeable. */
+const THEMES = {
+  dark: {
+    wallFill: '#151926',
+    brick: ['#1b2030', '#181d2c', '#1e2436'],
+    windowSky: '#090d1a', orb: '#fef08a',
+    windowFrame: '#2d364d', windowMullion: '#262e42',
+    column: ['#202638', '#2c344c', '#121622'],
+    portalBase: ['#283044', '#38435e'],
+    crate: '#5c3a21', crateEdge: '#382212',
+    shelf: '#452b18', shelfDark: '#2b1a0e',
+    beam: '#2a1d15',
+    wood: ['#784b2a', '#9a6238', '#3f2412'],
+    stone: ['#475569', '#64748b', '#1e293b'],
+    carpet: '#7f1d1d', carpetTrim: '#facc15',
+    floorFill: '#0c0f17', floorBevel: '#334155', floorTile: '#1e293b',
+    portalGrad: ['rgba(165, 243, 252, 0.95)', 'rgba(56, 189, 248, 0.55)', 'rgba(99, 102, 241, 0)'],
+    runeRing: 'rgba(196, 181, 253, 0.5)',
+    torchGlow: ['rgba(251, 146, 60, 0.34)', 'rgba(234, 88, 12, 0.12)', 'rgba(234, 88, 12, 0)'],
+    flame: ['#ea580c', '#facc15', '#ffffff'],
+    dust: 'rgba(254, 240, 138, '
+  },
+  light: {
+    wallFill: '#e7e2d2',
+    brick: ['#d9d3c2', '#cdc7b4', '#e1dccb'],
+    windowSky: '#bfe3ff', orb: '#fff3b0',
+    windowFrame: '#8f8a78', windowMullion: '#b6b09c',
+    column: ['#d2ccba', '#e4ded0', '#b0aa98'],
+    portalBase: ['#cdbd92', '#e6d9b3'],
+    crate: '#b5823f', crateEdge: '#7a4f22',
+    shelf: '#a98a5c', shelfDark: '#7e5f38',
+    beam: '#8a6b45',
+    wood: ['#c89a5e', '#ddb983', '#9c6f3a'],
+    stone: ['#a9a48f', '#c4bea9', '#827d6c'],
+    carpet: '#b8332b', carpetTrim: '#f4c430',
+    floorFill: '#d3ccb9', floorBevel: '#9a9484', floorTile: '#bdb6a3',
+    portalGrad: ['rgba(255, 224, 130, 0.95)', 'rgba(255, 170, 40, 0.55)', 'rgba(255, 120, 0, 0)'],
+    runeRing: 'rgba(180, 120, 40, 0.5)',
+    torchGlow: ['rgba(255, 224, 130, 0.30)', 'rgba(255, 190, 80, 0.12)', 'rgba(255, 190, 80, 0)'],
+    flame: ['#f59e0b', '#fde047', '#ffffff'],
+    dust: 'rgba(150, 110, 50, '
+  }
+};
+
+let themeName = 'dark';
+let T = THEMES[themeName];
+
+function setTheme(name) {
+  if (!THEMES[name]) return;
+  themeName = name;
+  T = THEMES[themeName];
+  document.body.classList.toggle('theme-light', themeName === 'light');
+  const tb = document.getElementById('theme-btn');
+  if (tb) tb.textContent = themeName === 'dark' ? '🌙' : '☀️';
+  prerenderStaticBackground();
+}
+
 function prerenderStaticBackground() {
   const c = bgCtx;
+  c.clearRect(0, 0, WORLD_W, WORLD_H);
 
   // Wall
-  c.fillStyle = '#151926'; c.fillRect(0, 0, WORLD_W, FLOOR_Y);
+  c.fillStyle = T.wallFill; c.fillRect(0, 0, WORLD_W, FLOOR_Y);
 
   // Bricks
   for (let row = 0; row < 14; row++) {
@@ -1065,44 +1171,44 @@ function prerenderStaticBackground() {
     const offset = (row % 2) * 14;
     for (let x = -14; x < WORLD_W; x += 28) {
       const hash = ((x * 13 + y * 7) & 3);
-      c.fillStyle = hash === 0 ? '#1b2030' : hash === 1 ? '#181d2c' : '#1e2436';
+      c.fillStyle = hash === 0 ? T.brick[0] : hash === 1 ? T.brick[1] : T.brick[2];
       c.fillRect(x + offset + 1, y + 1, 26, 14);
     }
   }
 
-  // Windows (sky, arch, moon, frame, mullions)
+  // Windows (sky, arch, sun/moon, frame, mullions)
   for (const wx of WINDOWS) {
-    c.fillStyle = '#090d1a'; c.fillRect(wx - 18, 44, 36, 54);
+    c.fillStyle = T.windowSky; c.fillRect(wx - 18, 44, 36, 54);
     c.beginPath(); c.arc(wx, 44, 18, Math.PI, 0); c.fill();
-    c.fillStyle = '#fef08a';
+    c.fillStyle = T.orb;
     c.beginPath(); c.arc(wx + 5, 48, 6, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#090d1a';
+    c.fillStyle = T.windowSky;
     c.beginPath(); c.arc(wx + 8, 46, 5, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = '#2d364d'; c.lineWidth = 3;
+    c.strokeStyle = T.windowFrame; c.lineWidth = 3;
     c.strokeRect(wx - 18, 44, 36, 54);
-    c.fillStyle = '#262e42';
+    c.fillStyle = T.windowMullion;
     c.fillRect(wx - 1, 27, 2, 71);
     c.fillRect(wx - 18, 68, 36, 2);
   }
 
   // Columns
   for (const px of [12, 200, 276, 464]) {
-    c.fillStyle = '#202638'; c.fillRect(px - 6, 0, 12, FLOOR_Y);
-    c.fillStyle = '#2c344c'; c.fillRect(px - 4, 0, 3, FLOOR_Y);
-    c.fillStyle = '#121622'; c.fillRect(px + 3, 0, 3, FLOOR_Y);
+    c.fillStyle = T.column[0]; c.fillRect(px - 6, 0, 12, FLOOR_Y);
+    c.fillStyle = T.column[1]; c.fillRect(px - 4, 0, 3, FLOOR_Y);
+    c.fillStyle = T.column[2]; c.fillRect(px + 3, 0, 3, FLOOR_Y);
   }
 
   // Portal base
   const portalX = 240;
-  c.fillStyle = '#283044'; c.fillRect(portalX - 24, FLOOR_Y - 6, 48, 6);
-  c.fillStyle = '#38435e'; c.fillRect(portalX - 20, FLOOR_Y - 10, 40, 4);
+  c.fillStyle = T.portalBase[0]; c.fillRect(portalX - 24, FLOOR_Y - 6, 48, 6);
+  c.fillStyle = T.portalBase[1]; c.fillRect(portalX - 20, FLOOR_Y - 10, 40, 4);
 
   // Furniture
-  c.fillStyle = '#5c3a21'; c.fillRect(42, FLOOR_Y - 18, 18, 18);
-  c.strokeStyle = '#382212'; c.lineWidth = 1.5; c.strokeRect(42, FLOOR_Y - 18, 18, 18);
+  c.fillStyle = T.crate; c.fillRect(42, FLOOR_Y - 18, 18, 18);
+  c.strokeStyle = T.crateEdge; c.lineWidth = 1.5; c.strokeRect(42, FLOOR_Y - 18, 18, 18);
   c.beginPath(); c.moveTo(42, FLOOR_Y - 18); c.lineTo(60, FLOOR_Y); c.stroke();
-  c.fillStyle = '#452b18'; c.fillRect(390, FLOOR_Y - 38, 36, 38);
-  c.fillStyle = '#2b1a0e'; c.fillRect(393, FLOOR_Y - 35, 30, 10); c.fillRect(393, FLOOR_Y - 21, 30, 10);
+  c.fillStyle = T.shelf; c.fillRect(390, FLOOR_Y - 38, 36, 38);
+  c.fillStyle = T.shelfDark; c.fillRect(393, FLOOR_Y - 35, 30, 10); c.fillRect(393, FLOOR_Y - 21, 30, 10);
   c.fillStyle = '#ef4444'; c.fillRect(396, FLOOR_Y - 31, 4, 6);
   c.fillStyle = '#3b82f6'; c.fillRect(401, FLOOR_Y - 32, 4, 7);
   c.fillStyle = '#22c55e'; c.fillRect(408, FLOOR_Y - 30, 3, 5);
@@ -1111,28 +1217,28 @@ function prerenderStaticBackground() {
 
   // Platforms + support beams
   for (const plat of PLATFORMS) {
-    c.fillStyle = '#2a1d15';
+    c.fillStyle = T.beam;
     c.fillRect(plat.x + 8, plat.y + 5, 4, FLOOR_Y - plat.y - 5);
     c.fillRect(plat.x + plat.w - 12, plat.y + 5, 4, FLOOR_Y - plat.y - 5);
     if (plat.type === 'wood') {
-      c.fillStyle = '#784b2a'; c.fillRect(plat.x, plat.y, plat.w, 6);
-      c.fillStyle = '#9a6238'; c.fillRect(plat.x, plat.y, plat.w, 2);
-      c.fillStyle = '#3f2412'; c.fillRect(plat.x, plat.y + 5, plat.w, 2);
+      c.fillStyle = T.wood[0]; c.fillRect(plat.x, plat.y, plat.w, 6);
+      c.fillStyle = T.wood[1]; c.fillRect(plat.x, plat.y, plat.w, 2);
+      c.fillStyle = T.wood[2]; c.fillRect(plat.x, plat.y + 5, plat.w, 2);
     } else {
-      c.fillStyle = '#475569'; c.fillRect(plat.x, plat.y, plat.w, 6);
-      c.fillStyle = '#64748b'; c.fillRect(plat.x, plat.y, plat.w, 2);
-      c.fillStyle = '#1e293b'; c.fillRect(plat.x, plat.y + 5, plat.w, 2);
+      c.fillStyle = T.stone[0]; c.fillRect(plat.x, plat.y, plat.w, 6);
+      c.fillStyle = T.stone[1]; c.fillRect(plat.x, plat.y, plat.w, 2);
+      c.fillStyle = T.stone[2]; c.fillRect(plat.x, plat.y + 5, plat.w, 2);
     }
   }
 
   // Carpet
-  c.fillStyle = '#7f1d1d'; c.fillRect(150, FLOOR_Y, 180, 4);
-  c.fillStyle = '#facc15'; c.fillRect(150, FLOOR_Y, 6, 4); c.fillRect(324, FLOOR_Y, 6, 4);
+  c.fillStyle = T.carpet; c.fillRect(150, FLOOR_Y, 180, 4);
+  c.fillStyle = T.carpetTrim; c.fillRect(150, FLOOR_Y, 6, 4); c.fillRect(324, FLOOR_Y, 6, 4);
 
   // Floor
-  c.fillStyle = '#0c0f17'; c.fillRect(0, FLOOR_Y + 2, WORLD_W, WORLD_H - FLOOR_Y);
-  c.fillStyle = '#334155'; c.fillRect(0, FLOOR_Y, WORLD_W, 2);
-  c.fillStyle = '#1e293b';
+  c.fillStyle = T.floorFill; c.fillRect(0, FLOOR_Y + 2, WORLD_W, WORLD_H - FLOOR_Y);
+  c.fillStyle = T.floorBevel; c.fillRect(0, FLOOR_Y, WORLD_W, 2);
+  c.fillStyle = T.floorTile;
   for (let fx = 0; fx < WORLD_W; fx += 24) {
     c.fillRect(fx, FLOOR_Y + 4, 22, 10);
     c.fillRect(fx + 12, FLOOR_Y + 16, 22, 12);
@@ -1142,7 +1248,7 @@ function prerenderStaticBackground() {
 function drawLobbyBackground(ctx, time, dt) {
   ctx.drawImage(bgCanvas, 0, 0);
 
-  // Twinkling stars (clipped to windows)
+  // Twinkling stars / daytime sparkle (clipped to windows)
   for (const wx of WINDOWS) {
     ctx.save();
     ctx.beginPath();
@@ -1151,7 +1257,11 @@ function drawLobbyBackground(ctx, time, dt) {
     for (const s of STARS) {
       if (s.x > wx - 16 && s.x < wx + 16 && s.y > 30 && s.y < 94) {
         const tw = 0.4 + 0.6 * Math.sin(time * 3 + s.phase);
-        ctx.fillStyle = 'rgba(224, 242, 254, ' + tw + ')';
+        if (themeName === 'dark') {
+          ctx.fillStyle = 'rgba(224, 242, 254, ' + tw + ')';
+        } else {
+          ctx.fillStyle = 'rgba(255, 243, 176, ' + (0.3 + tw * 0.5) + ')';
+        }
         ctx.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
       }
     }
@@ -1162,26 +1272,26 @@ function drawLobbyBackground(ctx, time, dt) {
   const portalX = 240, portalY = 192;
   const pulse = 1 + Math.sin(time * 3) * 0.08;
   const grad = ctx.createRadialGradient(portalX, portalY, 2, portalX, portalY, 24 * pulse);
-  grad.addColorStop(0, 'rgba(165, 243, 252, 0.95)');
-  grad.addColorStop(0.5, 'rgba(56, 189, 248, 0.55)');
-  grad.addColorStop(1, 'rgba(99, 102, 241, 0)');
+  grad.addColorStop(0, T.portalGrad[0]);
+  grad.addColorStop(0.5, T.portalGrad[1]);
+  grad.addColorStop(1, T.portalGrad[2]);
   ctx.fillStyle = grad;
   ctx.beginPath(); ctx.ellipse(portalX, portalY, 16 * pulse, 24 * pulse, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(196, 181, 253, 0.5)'; ctx.lineWidth = 1;
+  ctx.strokeStyle = T.runeRing; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.ellipse(portalX, portalY, 13, 21, 0, time * 2, time * 2 + Math.PI * 1.3); ctx.stroke();
 
   // Torches
   for (const t of TORCHES) {
     const flicker = Math.sin(time * 18 + t.x) * 1.5;
     const glow = ctx.createRadialGradient(t.x, t.y - 3, 2, t.x, t.y - 3, 44 + flicker * 2);
-    glow.addColorStop(0, 'rgba(251, 146, 60, 0.34)');
-    glow.addColorStop(0.5, 'rgba(234, 88, 12, 0.12)');
-    glow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+    glow.addColorStop(0, T.torchGlow[0]);
+    glow.addColorStop(0.5, T.torchGlow[1]);
+    glow.addColorStop(1, T.torchGlow[2]);
     ctx.fillStyle = glow;
     ctx.beginPath(); ctx.arc(t.x, t.y - 3, 46, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ea580c'; ctx.fillRect(t.x - 3, t.y - 6, 6, 6);
-    ctx.fillStyle = '#facc15'; ctx.fillRect(t.x - 2, t.y - 7 - Math.abs(flicker) * 0.5, 4, 5);
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(t.x - 1, t.y - 4, 2, 2);
+    ctx.fillStyle = T.flame[0]; ctx.fillRect(t.x - 3, t.y - 6, 6, 6);
+    ctx.fillStyle = T.flame[1]; ctx.fillRect(t.x - 2, t.y - 7 - Math.abs(flicker) * 0.5, 4, 5);
+    ctx.fillStyle = T.flame[2]; ctx.fillRect(t.x - 1, t.y - 4, 2, 2);
   }
 
   // Dust motes
@@ -1190,7 +1300,7 @@ function drawLobbyBackground(ctx, time, dt) {
     if (m.y < 10) m.y = FLOOR_Y - 10;
     if (m.x < 0) m.x = WORLD_W;
     if (m.x > WORLD_W) m.x = 0;
-    ctx.fillStyle = 'rgba(254, 240, 138, ' + m.alpha + ')';
+    ctx.fillStyle = T.dust + m.alpha + ')';
     ctx.fillRect(m.x, m.y, m.size, m.size);
   }
 }
@@ -1512,6 +1622,11 @@ document.getElementById('sfx-btn').addEventListener('click', (e) => {
 document.getElementById('crt-btn').addEventListener('click', (e) => {
   document.body.classList.toggle('crt');
   e.currentTarget.classList.toggle('muted', document.body.classList.contains('crt'));
+});
+
+document.getElementById('theme-btn').addEventListener('click', () => {
+  setTheme(themeName === 'dark' ? 'light' : 'dark');
+  showToast(themeName === 'dark' ? 'Dark lobby' : 'Light lobby');
 });
 
 document.getElementById('reroll-btn').addEventListener('click', () => {
