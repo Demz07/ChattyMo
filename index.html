@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0c0e14" />
   <meta name="description" content="Soul Knight Lobby — a tiny pixel-art voice & chat room powered by WebRTC (PeerJS). No server required." />
   <title>Soul Knight Lobby — Pixel Voice &amp; Chat</title>
@@ -55,6 +55,7 @@
       align-items: center;
       justify-content: center;
       min-height: 100vh;
+      min-height: 100dvh;
       padding: 12px;
       gap: 8px;
       background:
@@ -71,6 +72,13 @@
       box-shadow: 0 20px 60px rgba(0,0,0,0.85), 0 0 0 2px #1e2538, 0 0 0 6px #07090f;
       background: #10141f;
       overflow: hidden;
+    }
+
+    #stage-box {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #10141f;
     }
 
     /* The whole game is rendered at a tiny native resolution (480x270) and
@@ -133,12 +141,12 @@
     }
     .hud-card {
       pointer-events: auto;
-      display: flex; gap: 7px; align-items: center;
+      display: flex; gap: 7px; align-items: center; flex-wrap: wrap;
       font-size: 17px; line-height: 1; color: var(--text);
     }
 
     .status-dot {
-      width: 9px; height: 9px; border-radius: 0;
+      width: 9px; height: 9px; border-radius: 0; flex-shrink: 0;
       background: var(--gold); display: inline-block;
       box-shadow: 0 0 0 1px #000, 0 0 6px var(--gold);
       image-rendering: pixelated;
@@ -152,13 +160,21 @@
       padding: 4px 8px; font-family: var(--term-font); font-size: 17px;
       outline: none; transition: background 0.12s, border-color 0.12s, transform 0.05s;
       image-rendering: pixelated;
+      -webkit-tap-highlight-color: transparent;
+    }
+    input {
+      user-select: text;
+      -webkit-user-select: text;
     }
     input:focus { border-color: var(--cyan); background: #252e42; }
     input::placeholder { color: #5e6e90; }
 
+    #join-code { width: 116px; text-transform: uppercase; }
+    #name-input { width: 110px; }
+
     button {
       cursor: pointer; font-weight: bold; white-space: nowrap;
-      display: inline-flex; align-items: center; gap: 5px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     }
     button:hover { background: #313d57; border-color: var(--border-light); }
     button:active { transform: translate(1px, 1px); }
@@ -170,7 +186,7 @@
     button.muted  { background: #5c2323; border-color: var(--red); }
 
     .vu-meter {
-      width: 30px; height: 8px; background: #0a0e18;
+      width: 28px; height: 8px; background: #0a0e18;
       border: 1px solid #35415c; overflow: hidden; display: inline-block;
     }
     .vu-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #4ade80, #facc15, #f87171); }
@@ -179,13 +195,13 @@
     #chat-log {
       position: absolute; left: 10px; bottom: 60px;
       width: 290px; max-height: 140px; overflow-y: auto;
-      background: rgba(10, 13, 22, 0.7);
+      background: rgba(10, 13, 22, 0.72);
       border: 2px solid rgba(72,87,120,0.6);
       font-size: 16px; line-height: 1.35; pointer-events: auto; z-index: 20;
       padding: 6px 8px; scrollbar-width: thin; scrollbar-color: #3a4663 transparent;
     }
     #chat-log:empty { display: none; }
-    .log-entry { margin-bottom: 3px; word-break: break-word; }
+    .log-entry { margin-bottom: 3px; word-break: break-word; user-select: text; -webkit-user-select: text; }
     .log-sys { color: var(--gold); font-style: italic; }
     .log-name { font-weight: bold; }
 
@@ -199,16 +215,16 @@
       pointer-events: auto; flex: 1; max-width: 440px; display: flex; gap: 6px;
       background: var(--panel-bg); border: 2px solid var(--border); padding: 4px;
     }
-    #chat-input { flex: 1; border: none; background: transparent; padding: 5px 8px; }
+    #chat-input { flex: 1; min-width: 0; border: none; background: transparent; padding: 5px 8px; font-size: 17px; }
     .emote-bar { display: flex; gap: 4px; }
     .emote-btn { padding: 3px 7px; font-size: 16px; }
 
     /* Toast */
     #toast {
-      position: absolute; top: 56px; left: 50%; transform: translateX(-50%) translateY(-10px);
+      position: absolute; top: 52px; left: 50%; transform: translateX(-50%) translateY(-10px);
       background: rgba(15,23,42,0.94); border: 2px solid var(--gold); color: var(--gold);
-      padding: 6px 14px; font-size: 17px; font-weight: bold; opacity: 0; pointer-events: none;
-      transition: opacity 0.25s, transform 0.25s; z-index: 50;
+      padding: 5px 12px; font-size: 16px; font-weight: bold; opacity: 0; pointer-events: none;
+      transition: opacity 0.25s, transform 0.25s; z-index: 50; max-width: 92%; text-align: center;
     }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
@@ -220,46 +236,71 @@
       color: #cbd5e1; font-family: var(--term-font);
     }
 
-    /* ---------- Splash / Start screen ---------- */
+    /* ---------- Splash / Start screen (fixed full-viewport, never clipped) ---------- */
     #splash {
-      position: absolute; inset: 0; z-index: 60;
+      position: fixed; inset: 0; z-index: 200;
       display: flex; align-items: center; justify-content: center;
-      background: rgba(7,9,15,0.82); backdrop-filter: blur(2px);
+      padding:
+        max(12px, env(safe-area-inset-top))
+        max(12px, env(safe-area-inset-right))
+        max(12px, env(safe-area-inset-bottom))
+        max(12px, env(safe-area-inset-left));
+      overflow-y: auto;
+      background: rgba(7,9,15,0.86); backdrop-filter: blur(3px);
     }
     #splash.hidden { display: none; }
     .splash-box {
-      width: min(92%, 420px); text-align: center; padding: 22px 20px;
+      width: min(100%, 420px); max-height: 94dvh; overflow-y: auto;
+      text-align: center; padding: 20px 18px; margin: auto;
       --notch: 10px;
     }
     .splash-box h1 {
-      font-family: var(--pixel-font); font-size: 20px; line-height: 1.5;
+      font-family: var(--pixel-font); font-size: 20px; line-height: 1.45;
       color: var(--gold); text-shadow: 3px 3px 0 #000, 0 0 12px rgba(255,212,71,0.4);
     }
-    .splash-sub { font-size: 20px; color: var(--cyan); margin: 10px 0 16px; letter-spacing: 1px; }
+    .splash-sub { font-size: 19px; color: var(--cyan); margin: 8px 0 14px; letter-spacing: 1px; }
     .splash-box input {
-      width: 100%; text-align: center; font-size: 22px; margin-bottom: 10px; padding: 8px;
+      width: 100%; text-align: center; font-size: 20px; margin-bottom: 8px; padding: 7px 8px;
     }
-    .splash-row { display: flex; gap: 6px; margin-bottom: 12px; }
-    .splash-row input { flex: 1; text-align: center; text-transform: uppercase; }
-    .splash-hint { font-size: 17px; color: var(--muted); margin-bottom: 14px; }
+    .splash-row { display: flex; gap: 6px; margin-bottom: 10px; }
+    .splash-row input { flex: 1; margin-bottom: 0; text-align: center; text-transform: uppercase; }
+    .splash-hint { font-size: 17px; color: var(--muted); margin-bottom: 12px; }
     .splash-hint span { color: var(--gold); font-weight: bold; }
     .splash-box .big {
-      width: 100%; font-family: var(--pixel-font); font-size: 14px;
-      padding: 14px; justify-content: center;
+      width: 100%; font-family: var(--pixel-font); font-size: 13px;
+      padding: 13px; justify-content: center;
     }
 
-    /* ---------- Touch controls (shown on coarse pointers) ---------- */
+    /* ---------- Touch controls ---------- */
     #touch-controls {
-      position: absolute; left: 8px; right: 8px; bottom: 66px; z-index: 25;
+      position: absolute; left: 10px; right: 10px; bottom: 64px; z-index: 25;
       display: none; justify-content: space-between; align-items: flex-end;
-      pointer-events: none;
+      pointer-events: none; gap: 8px;
     }
-    #touch-controls .col { display: flex; gap: 8px; pointer-events: auto; align-items: flex-end; }
+    #touch-controls .dpad,
+    #touch-controls .apad {
+      display: flex; gap: 7px; pointer-events: auto; align-items: flex-end;
+      touch-action: none;
+    }
     .touch-btn {
-      width: 54px; height: 54px; font-size: 24px; justify-content: center; align-items: center;
-      background: rgba(31,38,55,0.85); border: 2px solid var(--border-light);
+      width: 52px; height: 52px; font-size: 22px; padding: 0;
+      justify-content: center; align-items: center;
+      background: rgba(24, 31, 48, 0.88);
+      border: 2px solid var(--border-light);
+      box-shadow: 0 3px 0 rgba(0,0,0,0.65);
+      touch-action: none;
     }
-    .touch-btn:active { background: rgba(56,126,196,0.85); }
+    .touch-btn.touch-sub { width: 44px; height: 44px; font-size: 18px; }
+    .touch-btn.touch-act-e   { border-color: var(--gold); color: var(--gold); width: 46px; height: 46px; font-size: 20px; }
+    .touch-btn.touch-act-atk { background: rgba(127, 29, 29, 0.85); border-color: #f87171; }
+    .touch-btn.touch-act-jmp { background: rgba(30, 64, 124, 0.88); border-color: var(--cyan); }
+    .touch-btn:active,
+    .touch-btn.pressed {
+      background: rgba(56, 126, 196, 0.92);
+      border-color: #ffffff;
+      transform: translate(1px, 2px);
+      box-shadow: 0 1px 0 rgba(0,0,0,0.65);
+    }
     @media (pointer: coarse) { #touch-controls { display: flex; } }
 
     /* ---------- Light lobby theme ---------- */
@@ -279,48 +320,277 @@
     body.theme-light button:hover { background: #d8cfb6; }
     body.theme-light button.btn-primary { background: #caa24a; border-color: #a07c25; }
     body.theme-light button.btn-primary:hover { background: #d8b25a; }
+    body.theme-light .touch-btn { background: rgba(235, 227, 206, 0.9); color: #1c1a14; border-color: #8f8260; }
+    body.theme-light .touch-btn.touch-act-atk { background: rgba(220, 120, 110, 0.92); border-color: #b91c1c; }
+    body.theme-light .touch-btn.touch-act-jmp { background: rgba(140, 185, 235, 0.92); border-color: #2563eb; }
+    body.theme-light .touch-btn.touch-act-e   { color: #9a6700; border-color: #b47b00; }
     body.theme-light .hud-card,
     body.theme-light #chat-log { color: #1c1a14; }
-    body.theme-light #chat-log { background: rgba(244,239,225,0.8); border-color: rgba(156,143,112,0.7); }
+    body.theme-light #chat-log { background: rgba(244,239,225,0.85); border-color: rgba(156,143,112,0.7); }
     body.theme-light #vignette { box-shadow: inset 0 0 90px 18px rgba(120,100,60,0.35); }
 
     /* ---------- Splash "How to play" ---------- */
     .splash-help {
-      text-align: left; font-size: 15px; line-height: 1.5; color: var(--muted);
-      background: rgba(0,0,0,0.28); border: 1px solid var(--border); padding: 8px 10px; margin-bottom: 14px;
+      text-align: left; font-size: 15px; line-height: 1.45; color: var(--muted);
+      background: rgba(0,0,0,0.28); border: 1px solid var(--border); padding: 8px 10px; margin-bottom: 12px;
     }
     body.theme-light .splash-help { background: rgba(255,255,255,0.4); }
     .splash-help-title {
       font-family: var(--pixel-font); font-size: 9px; color: var(--cyan);
-      margin-bottom: 6px; letter-spacing: 1px;
+      margin-bottom: 5px; letter-spacing: 1px;
     }
     .splash-help ul { list-style: none; padding: 0; margin: 0; }
     .splash-help li { margin-bottom: 2px; }
     .splash-help b { color: var(--text); }
+
+    /* =======================================================================
+       MOBILE PORTRAIT LAYOUT (Retro Handheld Console Stack — 0% canvas clutter)
+       ======================================================================= */
+    @media (max-width: 820px) and (orientation: portrait) {
+      body {
+        justify-content: flex-start;
+        padding:
+          max(8px, env(safe-area-inset-top))
+          8px
+          max(10px, env(safe-area-inset-bottom))
+          8px;
+        gap: 6px;
+        overflow-x: hidden;
+        overflow-y: auto;
+      }
+
+      .controls-footer { display: none; }
+
+      #game-wrapper {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-width: 100%;
+        aspect-ratio: auto;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        background: transparent;
+        overflow: visible;
+        gap: 7px;
+      }
+
+      /* 1. Top HUD Bars */
+      .hud-top {
+        order: 1;
+        position: static;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+      }
+      .hud-top .hud-card {
+        width: 100%;
+        justify-content: space-between;
+        gap: 5px;
+        padding: 6px 8px;
+        font-size: 16px;
+      }
+      #join-code { flex: 1; min-width: 86px; width: auto; font-size: 16px; padding: 5px 7px; }
+      .hud-top button { padding: 5px 8px; font-size: 16px; min-height: 34px; }
+      .vu-meter { width: 22px; }
+
+      /* 2. Crisp Unobstructed 16:9 Pixel Stage */
+      #stage-box {
+        order: 2;
+        position: relative;
+        inset: auto;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        border: 3px solid var(--border);
+        border-radius: 4px;
+        box-shadow: 0 10px 26px rgba(0,0,0,0.75);
+        flex-shrink: 0;
+      }
+      #toast { top: 8px; font-size: 15px; padding: 4px 10px; }
+
+      /* 3. Dedicated Handheld Touch Gamepad Deck */
+      #touch-controls {
+        order: 3;
+        position: static;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        background: var(--panel-bg);
+        border: 2px solid var(--border);
+        padding: 8px;
+        pointer-events: auto;
+      }
+      #touch-controls .dpad,
+      #touch-controls .apad { gap: 6px; align-items: center; }
+      .touch-btn { width: 52px; height: 52px; font-size: 22px; }
+      .touch-btn.touch-sub { width: 44px; height: 48px; font-size: 18px; }
+      .touch-btn.touch-act-e { width: 46px; height: 48px; }
+
+      /* 4. Hero Profile + Emotes + Chat Input */
+      .hud-bottom {
+        order: 4;
+        position: static;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+      }
+      .hud-bottom .hud-card {
+        width: 100%;
+        justify-content: space-between;
+        padding: 6px 8px;
+        gap: 6px;
+      }
+      #name-input { flex: 1; min-width: 84px; width: auto; font-size: 16px; padding: 5px 7px; }
+      .emote-btn { padding: 5px 8px; font-size: 17px; min-height: 34px; }
+      #chat-form { max-width: 100%; width: 100%; padding: 4px; }
+      #chat-input { font-size: 16px; padding: 6px 8px; }
+      #chat-form button { min-height: 36px; padding: 5px 12px; font-size: 16px; }
+
+      /* 5. Readable Chat History Feed Below Controls */
+      #chat-log {
+        order: 5;
+        position: static;
+        width: 100%;
+        max-height: 110px;
+        font-size: 15px;
+      }
+
+      /* Compact splash for narrow portrait screens */
+      .splash-box { padding: 16px 14px; }
+      .splash-box h1 { font-size: 17px; }
+      .splash-sub { font-size: 17px; margin: 6px 0 10px; }
+      .splash-box input { font-size: 18px; padding: 6px 8px; }
+      .splash-help { font-size: 14px; padding: 7px 9px; }
+      .splash-box .big { font-size: 12px; padding: 12px; }
+    }
+
+    /* =======================================================================
+       MOBILE LANDSCAPE LAYOUT (Full-Height Widescreen + Thumb Safe Zones)
+       ======================================================================= */
+    @media (max-height: 540px) and (orientation: landscape) {
+      body {
+        padding: 0;
+        gap: 0;
+        overflow: hidden;
+      }
+
+      .controls-footer { display: none; }
+
+      #game-wrapper {
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        max-width: none;
+        aspect-ratio: auto;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        background: #07090f;
+      }
+
+      #stage-box {
+        position: relative;
+        inset: auto;
+        height: 100%;
+        max-width: 100%;
+        aspect-ratio: 16 / 9;
+        margin: 0 auto;
+      }
+
+      .hud-top {
+        top: max(4px, env(safe-area-inset-top));
+        left: max(8px, env(safe-area-inset-left));
+        right: max(8px, env(safe-area-inset-right));
+        gap: 4px;
+      }
+      .hud-top .hud-card {
+        padding: 3px 6px;
+        gap: 4px;
+        font-size: 14px;
+        --notch: 4px;
+      }
+      .hud-top input,
+      .hud-top button {
+        padding: 2px 6px;
+        font-size: 14px;
+      }
+      #join-code { width: 78px; font-size: 16px; }
+      .vu-meter { width: 18px; height: 6px; }
+      #crt-btn { display: none; }
+
+      #touch-controls {
+        display: flex;
+        left: max(8px, env(safe-area-inset-left));
+        right: max(8px, env(safe-area-inset-right));
+        bottom: max(6px, env(safe-area-inset-bottom));
+      }
+      #touch-controls .dpad,
+      #touch-controls .apad { gap: 5px; }
+      .touch-btn { width: 44px; height: 44px; font-size: 19px; background: rgba(24,31,48,0.72); }
+      .touch-btn.touch-sub { width: 38px; height: 38px; font-size: 16px; }
+      .touch-btn.touch-act-e { width: 40px; height: 40px; font-size: 17px; }
+
+      /* Center bottom bar between Left D-Pad and Right Action Pad */
+      .hud-bottom {
+        left: calc(max(8px, env(safe-area-inset-left)) + 144px);
+        right: calc(max(8px, env(safe-area-inset-right)) + 144px);
+        bottom: max(6px, env(safe-area-inset-bottom));
+        gap: 5px;
+      }
+      .hud-bottom .hud-card {
+        padding: 3px 6px;
+        gap: 4px;
+        --notch: 4px;
+      }
+      #name-input { width: 72px; font-size: 16px; padding: 2px 5px; }
+      #reroll-btn { padding: 2px 6px; font-size: 14px; }
+      .emote-bar { display: none; }
+      #chat-form { padding: 2px; gap: 4px; }
+      #chat-input { font-size: 16px; padding: 2px 6px; }
+      #chat-form button { padding: 2px 8px; font-size: 14px; }
+
+      #chat-log {
+        left: max(8px, env(safe-area-inset-left));
+        bottom: 56px;
+        width: 200px;
+        max-height: 72px;
+        font-size: 13px;
+        padding: 4px 6px;
+        background: rgba(10,13,22,0.55);
+      }
+
+      #toast { top: 38px; font-size: 14px; padding: 3px 10px; }
+
+      .splash-box {
+        width: min(94%, 520px);
+        padding: 12px 16px;
+      }
+      .splash-box h1 { font-size: 15px; }
+      .splash-box h1 br { display: none; }
+      .splash-sub { font-size: 15px; margin: 4px 0 8px; }
+      .splash-box input { font-size: 16px; padding: 5px 8px; margin-bottom: 6px; }
+      .splash-row { margin-bottom: 6px; }
+      .splash-hint { font-size: 14px; margin-bottom: 6px; }
+      .splash-help { font-size: 13px; padding: 5px 8px; margin-bottom: 8px; line-height: 1.3; }
+      .splash-box .big { font-size: 11px; padding: 9px; }
+    }
   </style>
 </head>
 <body>
 
 <div id="game-wrapper">
-  <!-- Native 480x270 pixel buffer, upscaled by CSS => genuine pixel art -->
-  <canvas id="stage" width="480" height="270"></canvas>
-  <div id="vignette"></div>
-  <div id="hurt-flash"></div>
-  <div id="crt"></div>
-  <div id="toast">Notification</div>
-
   <!-- Top HUD -->
   <div class="hud-top">
     <div class="hud-card pixel-panel">
       <span id="conn-dot" class="status-dot" title="Broker connection"></span>
       <span>Room: <strong id="room-display" style="color: var(--gold);">...</strong></span>
       <button id="copy-code-btn" title="Copy Room Code">Code</button>
-      <button id="copy-link-btn" title="Copy Invite Link">Invite</button>
+      <button id="copy-link-btn" title="Share / Copy Invite Link">Invite</button>
       <span id="peer-count" style="color: var(--cyan); font-weight: bold;" title="Players in room">&#128101; 1</span>
     </div>
 
     <div class="hud-card pixel-panel">
-      <input type="text" id="join-code" placeholder="ROOM CODE" style="width: 120px; text-transform: uppercase;" />
+      <input type="text" id="join-code" placeholder="ROOM CODE" />
       <button id="join-btn" class="btn-primary">Join</button>
       <button id="mic-btn" title="Toggle Microphone (M)">
         <span>&#127908; OFF</span>
@@ -333,66 +603,74 @@
     </div>
   </div>
 
+  <!-- Native 480x270 pixel buffer, upscaled by CSS => genuine pixel art -->
+  <div id="stage-box">
+    <canvas id="stage" width="480" height="270"></canvas>
+    <div id="vignette"></div>
+    <div id="hurt-flash"></div>
+    <div id="crt"></div>
+    <div id="toast">Notification</div>
+  </div>
+
   <!-- Scrollable chat history -->
   <div id="chat-log"></div>
 
-  <!-- Touch controls -->
+  <!-- Touch controls (ergonomic D-pad + Arcade action buttons) -->
   <div id="touch-controls">
-    <div class="col">
-      <button class="touch-btn" data-move="a">&#9664;</button>
-      <button class="touch-btn" data-move="d">&#9654;</button>
-      <button class="touch-btn" data-jump="1">&#9650;</button>
+    <div class="dpad" id="touch-dpad">
+      <button type="button" class="touch-btn" data-move="a" aria-label="Move Left">&#9664;</button>
+      <button type="button" class="touch-btn touch-sub" data-drop="1" aria-label="Drop Down">&#9660;</button>
+      <button type="button" class="touch-btn" data-move="d" aria-label="Move Right">&#9654;</button>
     </div>
-    <div class="col">
-      <button class="touch-btn" data-act="interact" title="Interact (E)">&#10024;</button>
-      <button class="touch-btn" data-act="emote">&#128075;</button>
-      <button class="touch-btn" data-act="mic">&#127908;</button>
-      <button class="touch-btn" data-act="swing">&#9876;</button>
+    <div class="apad">
+      <button type="button" class="touch-btn touch-act-e" data-act="interact" title="Interact (E)" aria-label="Interact">&#10024;</button>
+      <button type="button" class="touch-btn touch-act-atk" data-act="swing" title="Attack (F)" aria-label="Attack">&#9876;</button>
+      <button type="button" class="touch-btn touch-act-jmp" data-jump="1" title="Jump (W)" aria-label="Jump">&#9650;</button>
     </div>
   </div>
 
   <!-- Bottom HUD -->
   <div class="hud-bottom">
     <div class="hud-card pixel-panel">
-      <input type="text" id="name-input" maxlength="14" placeholder="Your Name" style="width: 110px;" />
+      <input type="text" id="name-input" maxlength="14" placeholder="Your Name" />
       <button id="reroll-btn" title="Generate New Procedural Character">&#127922; Reroll</button>
       <div class="emote-bar">
-        <button class="emote-btn" onclick="triggerEmote('⚔️')" title="Key 1">⚔️</button>
-        <button class="emote-btn" onclick="triggerEmote('❤️')" title="Key 2">❤️</button>
-        <button class="emote-btn" onclick="triggerEmote('😂')" title="Key 3">😂</button>
-        <button class="emote-btn" onclick="triggerEmote('👋')" title="Key 4">👋</button>
+        <button type="button" class="emote-btn" onclick="triggerEmote('⚔️')" title="Key 1">⚔️</button>
+        <button type="button" class="emote-btn" onclick="triggerEmote('❤️')" title="Key 2">❤️</button>
+        <button type="button" class="emote-btn" onclick="triggerEmote('😂')" title="Key 3">😂</button>
+        <button type="button" class="emote-btn" onclick="triggerEmote('👋')" title="Key 4">👋</button>
       </div>
     </div>
 
     <form id="chat-form" onsubmit="event.preventDefault(); sendChatMessage();">
-      <input type="text" id="chat-input" placeholder="Press Enter to chat..." maxlength="75" />
+      <input type="text" id="chat-input" placeholder="Chat message..." maxlength="75" />
       <button type="submit" class="btn-primary">Send</button>
     </form>
   </div>
+</div>
 
-  <!-- Start / splash overlay -->
-  <div id="splash">
-    <div class="splash-box pixel-panel">
-      <h1>SOUL KNIGHT<br/>LOBBY</h1>
-      <div class="splash-sub">Pixel Voice &amp; Chat</div>
-      <input type="text" id="splash-name" maxlength="14" placeholder="Your Hero Name" />
-      <div class="splash-row">
-        <input type="text" id="splash-code" placeholder="FRIEND CODE" maxlength="8" />
-        <button id="splash-join" class="btn-primary">Join</button>
-      </div>
-      <div class="splash-hint">Your room code: <span id="splash-room">...</span></div>
-      <div class="splash-help">
-        <div class="splash-help-title">HOW TO PLAY</div>
-        <ul>
-          <li><b>A / D</b> or <b>&larr; / &rarr;</b> &mdash; Move &bull; <b>W / Space</b> &mdash; Jump &bull; <b>S / &darr;</b> &mdash; Drop</li>
-          <li><b>F</b> &mdash; Attack (spar friends &amp; whack the training dummy!)</li>
-          <li><b>E</b> &mdash; Interact (Portal Rift, Alchemy Potions, Pet Chilly)</li>
-          <li><b>1&ndash;4</b> &mdash; Emotes &bull; <b>M</b> &mdash; Mic &bull; <b>Enter</b> &mdash; Chat</li>
-          <li>Share your <b>Room Code</b> or <b>Invite</b> link to play with friends.</li>
-        </ul>
-      </div>
-      <button id="splash-enter" class="btn-primary big">&#9654; ENTER LOBBY</button>
+<!-- Start / splash overlay (fixed full-viewport so it fits mobile & desktop cleanly) -->
+<div id="splash">
+  <div class="splash-box pixel-panel">
+    <h1>SOUL KNIGHT<br/>LOBBY</h1>
+    <div class="splash-sub">Pixel Voice &amp; Chat</div>
+    <input type="text" id="splash-name" maxlength="14" placeholder="Your Hero Name" />
+    <div class="splash-row">
+      <input type="text" id="splash-code" placeholder="FRIEND CODE" maxlength="8" />
+      <button id="splash-join" class="btn-primary">Join</button>
     </div>
+    <div class="splash-hint">Your room code: <span id="splash-room">...</span></div>
+    <div class="splash-help">
+      <div class="splash-help-title">HOW TO PLAY</div>
+      <ul>
+        <li><b>Move:</b> A/D or &#9664; &#9654; &bull; <b>Jump:</b> W/Space or &#9650; &bull; <b>Drop:</b> S or &#9660;</li>
+        <li><b>Attack:</b> F or &#9876; (spar friends &amp; whack the training dummy!)</li>
+        <li><b>Interact:</b> E or &#10024; (Portal Rift, Potions, Pet Chilly)</li>
+        <li><b>Voice &amp; Chat:</b> Tap &#127908; Mic to talk live, or send a chat bubble!</li>
+        <li>Share your <b>Code</b> or <b>Invite</b> link to bring friends in.</li>
+      </ul>
+    </div>
+    <button id="splash-enter" class="btn-primary big">&#9654; ENTER LOBBY</button>
   </div>
 </div>
 
@@ -2426,14 +2704,43 @@ document.getElementById('join-code').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') joinRoom(e.target.value);
 });
 
+function copyText(text, okMsg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast(okMsg), () => fallbackCopy(text, okMsg));
+  } else {
+    fallbackCopy(text, okMsg);
+  }
+}
+
+function fallbackCopy(text, okMsg) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    showToast(okMsg);
+  } catch (e) {
+    showToast('Copy failed');
+  }
+}
+
 document.getElementById('copy-code-btn').addEventListener('click', () => {
-  navigator.clipboard.writeText(myId).then(() => showToast('Copied code: ' + myId),
-    () => showToast('Copy failed'));
+  copyText(myId, 'Copied code: ' + myId);
 });
 document.getElementById('copy-link-btn').addEventListener('click', () => {
   const url = window.location.origin + window.location.pathname + '?room=' + myId;
-  navigator.clipboard.writeText(url).then(() => showToast('Invite link copied!'),
-    () => showToast('Copy failed'));
+  copyText(url, 'Invite link copied!');
+  if (navigator.share && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+    navigator.share({
+      title: 'Soul Knight Lobby',
+      text: 'Join my Soul Knight pixel voice & chat room (' + myId + ')!',
+      url
+    }).catch(() => {});
+  }
 });
 
 document.getElementById('deafen-btn').addEventListener('click', (e) => {
@@ -2608,17 +2915,60 @@ document.getElementById('splash-enter').addEventListener('click', () => {
   showToast('Welcome to the lobby!');
 });
 
-/* ----- Touch controls ----- */
+/* ----- Touch controls (multi-touch + thumb-slide D-Pad) ----- */
+document.querySelectorAll('.touch-btn').forEach(b => {
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+});
+
 function bindTouch(el, onDown, onUp) {
-  const down = (e) => { e.preventDefault(); initSfx(); onDown(); };
-  const up = (e) => { e.preventDefault(); if (onUp) onUp(); };
+  const down = (e) => { e.preventDefault(); initSfx(); el.classList.add('pressed'); onDown(); };
+  const up = (e) => { e.preventDefault(); el.classList.remove('pressed'); if (onUp) onUp(); };
   el.addEventListener('pointerdown', down);
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
   el.addEventListener('pointerleave', up);
 }
+
+// Pointer fallback for D-pad (desktop touch emulation / mouse click)
 document.querySelectorAll('[data-move="a"]').forEach(b => bindTouch(b, () => keys['a'] = true, () => keys['a'] = false));
 document.querySelectorAll('[data-move="d"]').forEach(b => bindTouch(b, () => keys['d'] = true, () => keys['d'] = false));
+document.querySelectorAll('[data-drop="1"]').forEach(b => bindTouch(b, () => {
+  if (localPlayer.y < FLOOR_Y) localPlayer.dropThroughTimer = 0.24;
+}));
+
+// Smooth thumb-slide tracking across Left / Drop / Right on touchscreens
+const dpadEl = document.getElementById('touch-dpad');
+if (dpadEl) {
+  const btnLeft  = dpadEl.querySelector('[data-move="a"]');
+  const btnRight = dpadEl.querySelector('[data-move="d"]');
+  const btnDrop  = dpadEl.querySelector('[data-drop="1"]');
+
+  const syncDpadTouches = (e) => {
+    e.preventDefault();
+    initSfx();
+    let moveA = false, moveD = false, drop = false;
+    for (let i = 0; i < e.touches.length; i++) {
+      const t = e.touches[i];
+      const hit = document.elementFromPoint(t.clientX, t.clientY);
+      if (!hit) continue;
+      if (hit === btnLeft  || (btnLeft && btnLeft.contains(hit)))   moveA = true;
+      if (hit === btnRight || (btnRight && btnRight.contains(hit))) moveD = true;
+      if (hit === btnDrop  || (btnDrop && btnDrop.contains(hit)))   drop  = true;
+    }
+    keys['a'] = moveA;
+    keys['d'] = moveD;
+    if (drop && localPlayer.y < FLOOR_Y) localPlayer.dropThroughTimer = 0.24;
+    if (btnLeft)  btnLeft.classList.toggle('pressed', moveA);
+    if (btnRight) btnRight.classList.toggle('pressed', moveD);
+    if (btnDrop)  btnDrop.classList.toggle('pressed', drop);
+  };
+
+  dpadEl.addEventListener('touchstart',  syncDpadTouches, { passive: false });
+  dpadEl.addEventListener('touchmove',   syncDpadTouches, { passive: false });
+  dpadEl.addEventListener('touchend',    syncDpadTouches, { passive: false });
+  dpadEl.addEventListener('touchcancel', syncDpadTouches, { passive: false });
+}
+
 document.querySelectorAll('[data-jump="1"]').forEach(b => bindTouch(
   b,
   () => { keys['w'] = true; localPlayer.requestJump(); },
@@ -2628,8 +2978,6 @@ document.querySelectorAll('[data-act="swing"]').forEach(b => bindTouch(b, () => 
   if (localPlayer.swingWeapon()) broadcast({ type: 'ACTION', action: 'SWING' });
 }));
 document.querySelectorAll('[data-act="interact"]').forEach(b => bindTouch(b, () => interactLobby()));
-document.querySelectorAll('[data-act="mic"]').forEach(b => bindTouch(b, () => toggleMic()));
-document.querySelectorAll('[data-act="emote"]').forEach(b => bindTouch(b, () => triggerEmote('👋')));
 
 /* ===========================================================================
    10. MAIN DELTA-TIME ENGINE LOOP
