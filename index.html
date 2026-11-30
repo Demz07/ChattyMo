@@ -1,0 +1,1832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0c0e14" />
+  <meta name="description" content="Soul Knight Lobby — a tiny pixel-art voice & chat room powered by WebRTC (PeerJS). No server required." />
+  <title>Soul Knight Lobby — Pixel Voice &amp; Chat</title>
+
+  <!-- Pixel fonts (graceful fallback to monospace if offline) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
+
+  <!-- Inline SVG favicon (pixel sword) -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E%3Crect%20width='16'%20height='16'%20fill='%230c0e14'/%3E%3Crect%20x='7'%20y='2'%20width='2'%20height='9'%20fill='%23e2e8f0'/%3E%3Crect%20x='5'%20y='10'%20width='6'%20height='2'%20fill='%23facc15'/%3E%3Crect%20x='7'%20y='12'%20width='2'%20height='3'%20fill='%2378341e'/%3E%3C/svg%3E" />
+
+  <!-- PeerJS WebRTC broker (loaded from CDN) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+  <style>
+    :root {
+      --bg-dark: #0c0e14;
+      --panel-bg: #0e1320;
+      --border: #3a4663;
+      --border-light: #5c6e96;
+      --gold: #ffd447;
+      --green: #4ade80;
+      --red: #f87171;
+      --cyan: #38bdf8;
+      --text: #eef2ff;
+      --muted: #8b9bb8;
+      --notch: 6px;
+      --pixel-font: 'Press Start 2P', 'Courier New', monospace;
+      --term-font: 'VT323', 'Courier New', monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: #07090f;
+      color: var(--text);
+      font-family: var(--term-font);
+      -webkit-font-smoothing: none;
+      font-smooth: never;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 12px;
+      gap: 8px;
+      background:
+        radial-gradient(circle at center, #141a2a 0%, #080a10 100%);
+    }
+
+    #game-wrapper {
+      position: relative;
+      width: 100%;
+      max-width: 980px;
+      aspect-ratio: 16 / 9;
+      border: 3px solid var(--border);
+      border-radius: 4px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.85), 0 0 0 2px #1e2538, 0 0 0 6px #07090f;
+      background: #10141f;
+      overflow: hidden;
+    }
+
+    /* The whole game is rendered at a tiny native resolution (480x270) and
+       upscaled with nearest-neighbour, so EVERYTHING becomes pixel art. */
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      image-rendering: -moz-crisp-edges;
+    }
+
+    /* Optional CRT scanlines */
+    #crt {
+      position: absolute; inset: 0; z-index: 40; pointer-events: none; display: none;
+      background: repeating-linear-gradient(to bottom, rgba(0,0,0,0.22) 0 1px, transparent 1px 3px);
+      mix-blend-mode: multiply;
+    }
+    body.crt #crt { display: block; }
+
+    /* Vignette */
+    #vignette {
+      position: absolute; inset: 0; z-index: 39; pointer-events: none;
+      box-shadow: inset 0 0 90px 18px rgba(0,0,0,0.55);
+    }
+
+    /* ---------- Pixel panels (notched corners) ---------- */
+    .pixel-panel {
+      background: var(--panel-bg);
+      border: 2px solid var(--border);
+      padding: 6px 9px;
+      clip-path: polygon(
+        0 var(--notch), var(--notch) var(--notch), var(--notch) 0,
+        calc(100% - var(--notch)) 0, calc(100% - var(--notch)) var(--notch), 100% var(--notch),
+        100% calc(100% - var(--notch)), calc(100% - var(--notch)) calc(100% - var(--notch)), calc(100% - var(--notch)) 100%,
+        var(--notch) 100%, var(--notch) calc(100% - var(--notch)), 0 calc(100% - var(--notch))
+      );
+      filter: drop-shadow(3px 3px 0 rgba(0,0,0,0.55));
+    }
+
+    /* ---------- HUD ---------- */
+    .hud-top {
+      position: absolute; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 8px; pointer-events: none; flex-wrap: wrap; z-index: 20;
+    }
+    .hud-card {
+      pointer-events: auto;
+      display: flex; gap: 7px; align-items: center;
+      font-size: 17px; line-height: 1; color: var(--text);
+    }
+
+    .status-dot {
+      width: 9px; height: 9px; border-radius: 0;
+      background: var(--gold); display: inline-block;
+      box-shadow: 0 0 0 1px #000, 0 0 6px var(--gold);
+      image-rendering: pixelated;
+    }
+    .status-dot.online { background: var(--green); box-shadow: 0 0 0 1px #000, 0 0 6px var(--green); }
+    .status-dot.error  { background: var(--red);   box-shadow: 0 0 0 1px #000, 0 0 6px var(--red); }
+
+    input, button {
+      background: #1f2637; color: var(--text);
+      border: 2px solid #485778; border-radius: 0;
+      padding: 4px 8px; font-family: var(--term-font); font-size: 17px;
+      outline: none; transition: background 0.12s, border-color 0.12s, transform 0.05s;
+      image-rendering: pixelated;
+    }
+    input:focus { border-color: var(--cyan); background: #252e42; }
+    input::placeholder { color: #5e6e90; }
+
+    button {
+      cursor: pointer; font-weight: bold; white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    button:hover { background: #313d57; border-color: var(--border-light); }
+    button:active { transform: translate(1px, 1px); }
+
+    button.btn-primary { background: #2b4c7e; border-color: #4f7ec4; }
+    button.btn-primary:hover { background: #365f9e; }
+
+    button.mic-on { background: #1d5c3b; border-color: var(--green); color: #dcfce7; }
+    button.muted  { background: #5c2323; border-color: var(--red); }
+
+    .vu-meter {
+      width: 30px; height: 8px; background: #0a0e18;
+      border: 1px solid #35415c; overflow: hidden; display: inline-block;
+    }
+    .vu-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #4ade80, #facc15, #f87171); }
+
+    /* Chat history */
+    #chat-log {
+      position: absolute; left: 10px; bottom: 60px;
+      width: 290px; max-height: 140px; overflow-y: auto;
+      background: rgba(10, 13, 22, 0.7);
+      border: 2px solid rgba(72,87,120,0.6);
+      font-size: 16px; line-height: 1.35; pointer-events: auto; z-index: 20;
+      padding: 6px 8px; scrollbar-width: thin; scrollbar-color: #3a4663 transparent;
+    }
+    #chat-log:empty { display: none; }
+    .log-entry { margin-bottom: 3px; word-break: break-word; }
+    .log-sys { color: var(--gold); font-style: italic; }
+    .log-name { font-weight: bold; }
+
+    /* Bottom controls */
+    .hud-bottom {
+      position: absolute; bottom: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 8px; pointer-events: none; z-index: 20;
+    }
+    #chat-form {
+      pointer-events: auto; flex: 1; max-width: 440px; display: flex; gap: 6px;
+      background: var(--panel-bg); border: 2px solid var(--border); padding: 4px;
+    }
+    #chat-input { flex: 1; border: none; background: transparent; padding: 5px 8px; }
+    .emote-bar { display: flex; gap: 4px; }
+    .emote-btn { padding: 3px 7px; font-size: 16px; }
+
+    /* Toast */
+    #toast {
+      position: absolute; top: 56px; left: 50%; transform: translateX(-50%) translateY(-10px);
+      background: rgba(15,23,42,0.94); border: 2px solid var(--gold); color: var(--gold);
+      padding: 6px 14px; font-size: 17px; font-weight: bold; opacity: 0; pointer-events: none;
+      transition: opacity 0.25s, transform 0.25s; z-index: 50;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .controls-footer {
+      font-family: var(--term-font); font-size: 17px; color: var(--muted); text-align: center;
+    }
+    .controls-footer kbd {
+      background: #1f2637; border: 1px solid #3a4663; padding: 0 5px;
+      color: #cbd5e1; font-family: var(--term-font);
+    }
+
+    /* ---------- Splash / Start screen ---------- */
+    #splash {
+      position: absolute; inset: 0; z-index: 60;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(7,9,15,0.82); backdrop-filter: blur(2px);
+    }
+    #splash.hidden { display: none; }
+    .splash-box {
+      width: min(92%, 420px); text-align: center; padding: 22px 20px;
+      --notch: 10px;
+    }
+    .splash-box h1 {
+      font-family: var(--pixel-font); font-size: 20px; line-height: 1.5;
+      color: var(--gold); text-shadow: 3px 3px 0 #000, 0 0 12px rgba(255,212,71,0.4);
+    }
+    .splash-sub { font-size: 20px; color: var(--cyan); margin: 10px 0 16px; letter-spacing: 1px; }
+    .splash-box input {
+      width: 100%; text-align: center; font-size: 22px; margin-bottom: 10px; padding: 8px;
+    }
+    .splash-row { display: flex; gap: 6px; margin-bottom: 12px; }
+    .splash-row input { flex: 1; text-align: center; text-transform: uppercase; }
+    .splash-hint { font-size: 17px; color: var(--muted); margin-bottom: 14px; }
+    .splash-hint span { color: var(--gold); font-weight: bold; }
+    .splash-box .big {
+      width: 100%; font-family: var(--pixel-font); font-size: 14px;
+      padding: 14px; justify-content: center;
+    }
+
+    /* ---------- Touch controls (shown on coarse pointers) ---------- */
+    #touch-controls {
+      position: absolute; left: 8px; right: 8px; bottom: 66px; z-index: 25;
+      display: none; justify-content: space-between; align-items: flex-end;
+      pointer-events: none;
+    }
+    #touch-controls .col { display: flex; gap: 8px; pointer-events: auto; align-items: flex-end; }
+    .touch-btn {
+      width: 54px; height: 54px; font-size: 24px; justify-content: center; align-items: center;
+      background: rgba(31,38,55,0.85); border: 2px solid var(--border-light);
+    }
+    .touch-btn:active { background: rgba(56,126,196,0.85); }
+    @media (pointer: coarse) { #touch-controls { display: flex; } }
+
+    /* ---------- Light lobby theme ---------- */
+    body.theme-light {
+      --panel-bg: #f4efe1;
+      --border: #9c8f70;
+      --border-light: #b6a883;
+      --text: #1c1a14;
+      --muted: #6a6048;
+      background: radial-gradient(circle at center, #ece6d4 0%, #cfc7b1 100%);
+    }
+    body.theme-light input,
+    body.theme-light button {
+      background: #e7e0cd; color: #1c1a14; border-color: #9c8f70;
+    }
+    body.theme-light input:focus { border-color: #c98a2b; background: #f3eedd; }
+    body.theme-light button:hover { background: #d8cfb6; }
+    body.theme-light button.btn-primary { background: #caa24a; border-color: #a07c25; }
+    body.theme-light button.btn-primary:hover { background: #d8b25a; }
+    body.theme-light .hud-card,
+    body.theme-light #chat-log { color: #1c1a14; }
+    body.theme-light #chat-log { background: rgba(244,239,225,0.8); border-color: rgba(156,143,112,0.7); }
+    body.theme-light #vignette { box-shadow: inset 0 0 90px 18px rgba(120,100,60,0.35); }
+
+    /* ---------- Splash "How to play" ---------- */
+    .splash-help {
+      text-align: left; font-size: 15px; line-height: 1.5; color: var(--muted);
+      background: rgba(0,0,0,0.28); border: 1px solid var(--border); padding: 8px 10px; margin-bottom: 14px;
+    }
+    body.theme-light .splash-help { background: rgba(255,255,255,0.4); }
+    .splash-help-title {
+      font-family: var(--pixel-font); font-size: 9px; color: var(--cyan);
+      margin-bottom: 6px; letter-spacing: 1px;
+    }
+    .splash-help ul { list-style: none; padding: 0; margin: 0; }
+    .splash-help li { margin-bottom: 2px; }
+    .splash-help b { color: var(--text); }
+  </style>
+</head>
+<body>
+
+<div id="game-wrapper">
+  <!-- Native 480x270 pixel buffer, upscaled by CSS => genuine pixel art -->
+  <canvas id="stage" width="480" height="270"></canvas>
+  <div id="vignette"></div>
+  <div id="crt"></div>
+  <div id="toast">Notification</div>
+
+  <!-- Top HUD -->
+  <div class="hud-top">
+    <div class="hud-card pixel-panel">
+      <span id="conn-dot" class="status-dot" title="Broker connection"></span>
+      <span>Room: <strong id="room-display" style="color: var(--gold);">...</strong></span>
+      <button id="copy-code-btn" title="Copy Room Code">Code</button>
+      <button id="copy-link-btn" title="Copy Invite Link">Invite</button>
+      <span id="peer-count" style="color: var(--cyan); font-weight: bold;" title="Players in room">&#128101; 1</span>
+    </div>
+
+    <div class="hud-card pixel-panel">
+      <input type="text" id="join-code" placeholder="ROOM CODE" style="width: 120px; text-transform: uppercase;" />
+      <button id="join-btn" class="btn-primary">Join</button>
+      <button id="mic-btn" title="Toggle Microphone (M)">
+        <span>&#127908; OFF</span>
+        <span class="vu-meter"><span id="vu-fill" class="vu-fill"></span></span>
+      </button>
+      <button id="deafen-btn" title="Mute/Unmute Incoming Voice">&#128266;</button>
+      <button id="sfx-btn" title="Toggle 8-bit Sound Effects">&#127925;</button>
+      <button id="crt-btn" title="Toggle CRT Scanlines">CRT</button>
+      <button id="theme-btn" title="Toggle Lobby Theme">🌙</button>
+    </div>
+  </div>
+
+  <!-- Scrollable chat history -->
+  <div id="chat-log"></div>
+
+  <!-- Touch controls -->
+  <div id="touch-controls">
+    <div class="col">
+      <button class="touch-btn" data-move="a">&#9664;</button>
+      <button class="touch-btn" data-move="d">&#9654;</button>
+      <button class="touch-btn" data-jump="1">&#9650;</button>
+    </div>
+    <div class="col">
+      <button class="touch-btn" data-act="emote">&#128075;</button>
+      <button class="touch-btn" data-act="mic">&#127908;</button>
+      <button class="touch-btn" data-act="swing">&#9876;</button>
+    </div>
+  </div>
+
+  <!-- Bottom HUD -->
+  <div class="hud-bottom">
+    <div class="hud-card pixel-panel">
+      <input type="text" id="name-input" maxlength="14" placeholder="Your Name" style="width: 110px;" />
+      <button id="reroll-btn" title="Generate New Procedural Character">&#127922; Reroll</button>
+      <div class="emote-bar">
+        <button class="emote-btn" onclick="triggerEmote('⚔️')" title="Key 1">⚔️</button>
+        <button class="emote-btn" onclick="triggerEmote('❤️')" title="Key 2">❤️</button>
+        <button class="emote-btn" onclick="triggerEmote('😂')" title="Key 3">😂</button>
+        <button class="emote-btn" onclick="triggerEmote('👋')" title="Key 4">👋</button>
+      </div>
+    </div>
+
+    <form id="chat-form" onsubmit="event.preventDefault(); sendChatMessage();">
+      <input type="text" id="chat-input" placeholder="Press Enter to chat..." maxlength="75" />
+      <button type="submit" class="btn-primary">Send</button>
+    </form>
+  </div>
+
+  <!-- Start / splash overlay -->
+  <div id="splash">
+    <div class="splash-box pixel-panel">
+      <h1>SOUL KNIGHT<br/>LOBBY</h1>
+      <div class="splash-sub">Pixel Voice &amp; Chat</div>
+      <input type="text" id="splash-name" maxlength="14" placeholder="Your Hero Name" />
+      <div class="splash-row">
+        <input type="text" id="splash-code" placeholder="FRIEND CODE" maxlength="8" />
+        <button id="splash-join" class="btn-primary">Join</button>
+      </div>
+      <div class="splash-hint">Your room code: <span id="splash-room">...</span></div>
+      <div class="splash-help">
+        <div class="splash-help-title">HOW TO PLAY</div>
+        <ul>
+          <li><b>A / D</b> or <b>&larr; / &rarr;</b> &mdash; Move</li>
+          <li><b>W / Space</b> &mdash; Jump &bull; <b>S / &darr;</b> &mdash; Drop through platform</li>
+          <li><b>F</b> &mdash; Swing weapon &bull; <b>1&ndash;4</b> &mdash; Emotes</li>
+          <li><b>M</b> &mdash; Mic &bull; <b>Enter</b> &mdash; Chat</li>
+          <li>Share your <b>Room Code</b> or <b>Invite</b> link to play with friends.</li>
+        </ul>
+      </div>
+      <button id="splash-enter" class="btn-primary big">&#9654; ENTER LOBBY</button>
+    </div>
+  </div>
+</div>
+
+<div class="controls-footer">
+  <kbd>A</kbd><kbd>D</kbd> / <kbd>&larr;</kbd><kbd>&rarr;</kbd> Move &bull;
+  <kbd>W</kbd> / <kbd>Space</kbd> Jump &bull;
+  <kbd>S</kbd> / <kbd>&darr;</kbd> Drop &bull;
+  <kbd>F</kbd> Swing &bull;
+  <kbd>1</kbd>-<kbd>4</kbd> Emotes &bull;
+  <kbd>M</kbd> Mic &bull;
+  <kbd>Enter</kbd> Chat
+</div>
+
+<script>
+/* ===========================================================================
+   SOUL KNIGHT LOBBY
+   A serverless, peer-to-peer pixel voice & chat room built on WebRTC (PeerJS).
+   The entire scene is rendered at a tiny 480x270 native resolution and scaled
+   up with nearest-neighbour, so the whole experience is crisp pixel art.
+   =========================================================================== */
+'use strict';
+
+/* ===========================================================================
+   0. CONFIG
+   =========================================================================== */
+const CONFIG = {
+  WORLD_W: 480,
+  WORLD_H: 270,
+  FLOOR_Y: 232,
+  GRAVITY: 960,
+  MAX_SPEED: 165,
+  GROUND_ACCEL: 1350,
+  AIR_ACCEL: 950,
+  JUMP_VELOCITY: -375,
+  NET_HZ: 20,            // state broadcast rate
+  CHAT_TTL: 4.5,         // seconds a speech bubble stays
+  EMOTE_TTL: 2.2
+};
+
+const WORLD_W = CONFIG.WORLD_W;
+const WORLD_H = CONFIG.WORLD_H;
+const FLOOR_Y = CONFIG.FLOOR_Y;
+const GRAVITY = CONFIG.GRAVITY;
+
+/* ===========================================================================
+   1. RETRO 8-BIT AUDIO SYNTHESIZER (no external assets)
+   =========================================================================== */
+let sfxEnabled = true;
+let sfxCtx = null;
+
+function initSfx() {
+  if (!sfxCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) sfxCtx = new AC();
+  }
+  if (sfxCtx && sfxCtx.state === 'suspended') sfxCtx.resume();
+}
+
+function playTone(freqStart, freqEnd, duration, type = 'square', vol = 0.05) {
+  if (!sfxEnabled) return;
+  initSfx();
+  if (!sfxCtx) return;
+  const osc = sfxCtx.createOscillator();
+  const gain = sfxCtx.createGain();
+  osc.type = type;
+  const now = sfxCtx.currentTime;
+  osc.frequency.setValueAtTime(freqStart, now);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+  gain.gain.setValueAtTime(vol, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  osc.connect(gain);
+  gain.connect(sfxCtx.destination);
+  osc.start(now);
+  osc.stop(now + duration);
+}
+
+const SFX = {
+  jump:  () => playTone(220, 480, 0.11, 'square', 0.04),
+  land:  () => playTone(120, 55,  0.07, 'triangle', 0.05),
+  swing: () => playTone(380, 110, 0.09, 'sawtooth', 0.035),
+  chat:  () => playTone(520, 740, 0.06, 'sine', 0.04),
+  join:  () => {
+    playTone(440, 554, 0.08, 'triangle', 0.05);
+    setTimeout(() => playTone(659, 880, 0.14, 'triangle', 0.05), 80);
+  }
+};
+
+/* ===========================================================================
+   2. UI HELPERS & NOTIFICATIONS
+   =========================================================================== */
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+
+const chatLogEl = document.getElementById('chat-log');
+function appendLog(author, text, color = '#ffd447', isSystem = false) {
+  const div = document.createElement('div');
+  div.className = 'log-entry' + (isSystem ? ' log-sys' : '');
+  if (isSystem) {
+    div.textContent = '• ' + text;
+  } else {
+    const spanName = document.createElement('span');
+    spanName.className = 'log-name';
+    spanName.style.color = color;
+    spanName.textContent = author + ': ';
+    div.appendChild(spanName);
+    div.appendChild(document.createTextNode(text));
+  }
+  chatLogEl.appendChild(div);
+  while (chatLogEl.children.length > 30) chatLogEl.removeChild(chatLogEl.firstChild);
+  chatLogEl.scrollTop = chatLogEl.scrollHeight;
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+/* ===========================================================================
+   3. PROCEDURAL SOUL KNIGHT GENERATOR
+   =========================================================================== */
+function Mulberry32(seed) {
+  return function () {
+    let t = (seed += 0x6D2B79F5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const ARCHETYPES = [
+  { role: 'Knight',      helm: '#475569', helmDark: '#1e293b', visor: '#60a5fa', cloth: '#1d4ed8', trim: '#facc15', cape: '#b91c1c' },
+  { role: 'Paladin',     helm: '#e2e8f0', helmDark: '#94a3b8', visor: '#facc15', cloth: '#991b1b', trim: '#fde047', cape: '#dc2626' },
+  { role: 'Rogue',       helm: '#27272a', helmDark: '#09090b', visor: '#f87171', cloth: '#3f3f46', trim: '#ef4444', cape: '#991b1b' },
+  { role: 'Wizard',      helm: '#5b21b6', helmDark: '#2e1065', visor: '#e879f9', cloth: '#4c1d95', trim: '#f472b6', cape: '#7e22ce' },
+  { role: 'Assassin',    helm: '#065f46', helmDark: '#022c22', visor: '#34d399', cloth: '#047857', trim: '#a7f3d0', cape: '#064e3b' },
+  { role: 'Alchemist',   helm: '#0f766e', helmDark: '#134e4a', visor: '#bef264', cloth: '#115e59', trim: '#a3e635', cape: '#3f6212' },
+  { role: 'Berserker',   helm: '#7c2d12', helmDark: '#431407', visor: '#fb923c', cloth: '#9a3412', trim: '#fdba74', cape: '#b45309' },
+  { role: 'Necromancer', helm: '#d6d3d1', helmDark: '#57534e', visor: '#c084fc', cloth: '#1c1917', trim: '#a855f7', cape: '#3b0764' },
+  { role: 'Robot',       helm: '#94a3b8', helmDark: '#475569', visor: '#22d3ee', cloth: '#64748b', trim: '#38bdf8', cape: '#0284c7' },
+  { role: 'Vampire',     helm: '#31102f', helmDark: '#170616', visor: '#fb7185', cloth: '#881337', trim: '#fda4af', cape: '#4c0519' }
+];
+
+const WEAPONS = ['Sword', 'Staff', 'Katana', 'Blaster', 'Axe', 'Wand'];
+const SKINS = ['#ffdbac', '#f1c27d', '#e0ac69', '#8d5524', '#cbd5e1'];
+
+function generateAppearance(seed) {
+  const rng = Mulberry32(seed);
+  const palette = ARCHETYPES[Math.floor(rng() * ARCHETYPES.length)];
+  const helmStyle = Math.floor(rng() * 8);
+  const eyeStyle = Math.floor(rng() * 4);
+  const weapon = WEAPONS[Math.floor(rng() * WEAPONS.length)];
+  const skin = SKINS[Math.floor(rng() * SKINS.length)];
+  const hasBelt = rng() > 0.35;
+  return { palette, helmStyle, eyeStyle, weapon, skin, hasBelt };
+}
+
+/* ===========================================================================
+   4. WORLD: PLATFORMS, TORCHES, STARS, DUST, PARTICLES
+   =========================================================================== */
+const PLATFORMS = [
+  { x: 32,  y: 174, w: 108, type: 'wood'  },
+  { x: 340, y: 168, w: 108, type: 'stone' }
+];
+
+const TORCHES = [
+  { x: 88,  y: 120 },
+  { x: 240, y: 106 },
+  { x: 392, y: 120 }
+];
+
+const WINDOWS = [156, 324];
+
+const STARS = Array.from({ length: 28 }, (_, i) => ({
+  x: (i * 37) % WORLD_W,
+  y: 25 + ((i * 23) % 70),
+  phase: i * 0.9
+}));
+
+const DUST_MOTES = Array.from({ length: 24 }, (_, i) => ({
+  x: (i * 41) % WORLD_W,
+  y: 40 + ((i * 29) % 180),
+  vx: (Math.random() - 0.5) * 6,
+  vy: -3 - Math.random() * 5,
+  size: Math.random() > 0.6 ? 1.5 : 1,
+  alpha: 0.2 + Math.random() * 0.4
+}));
+
+const particles = [];
+
+function spawnDust(x, y, count = 5, color = '#64748b') {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x: x + (Math.random() - 0.5) * 8, y,
+      vx: (Math.random() - 0.5) * 45,
+      vy: -12 - Math.random() * 28,
+      size: 1.5 + Math.random() * 2,
+      life: 1, decay: 2.2 + Math.random() * 1.4,
+      color, kind: 'square'
+    });
+  }
+}
+
+function spawnVoiceRing(x, y, color = '#38bdf8') {
+  particles.push({
+    x, y, vx: (Math.random() - 0.5) * 14, vy: -18 - Math.random() * 12,
+    size: 2, life: 1, decay: 1.8, color, kind: 'ring'
+  });
+}
+
+function spawnSlashArc(x, y, facing, color = '#fef08a') {
+  particles.push({
+    x: x + facing * 12, y: y - 10, vx: facing * 28, vy: 0, facing,
+    life: 1, decay: 4.5, color, kind: 'slash'
+  });
+  spawnDust(x + facing * 14, y - 10, 5, color);
+}
+
+/* ===========================================================================
+   5. CHARACTER ENTITY (physics, verlet cape, procedural animation)
+   =========================================================================== */
+class SoulKnight {
+  constructor(id, x, y, seed, name = 'Knight') {
+    this.id = id;
+    this.x = x; this.y = y;
+    this.targetX = x; this.targetY = y;
+    this.vx = 0; this.vy = 0;
+    this.facing = 1;
+    this.isGrounded = true;
+    this.dropThroughTimer = 0;
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
+
+    this.name = name;
+    this.setSeed(seed);
+
+    // Damped spring squash & stretch
+    this.scaleX = 1; this.scaleY = 1;
+    this.scaleVelX = 0; this.scaleVelY = 0;
+    this.tilt = 0;
+
+    // Verlet cape chain
+    this.cape = Array.from({ length: 4 }, (_, i) => ({ x: x - i * 3, y: y - 12 + i * 2 }));
+
+    // Animation state
+    this.time = Math.random() * 10;
+    this.walkPhase = 0;
+    this.blinkTimer = 2 + Math.random() * 3;
+    this.isBlinking = false;
+    this.swingTimer = 0;
+
+    // Voice & chat
+    this.voiceLevel = 0;
+    this.isTalking = false;
+    this.isTyping = false;
+    this.chatMessage = '';
+    this.chatTimer = 0;
+    this.bubblePop = 0;
+    this.emote = '';
+    this.emoteTimer = 0;
+  }
+
+  setSeed(seed) {
+    this.seed = seed;
+    this.visual = generateAppearance(seed);
+  }
+
+  say(text) {
+    this.chatMessage = text;
+    this.chatTimer = CONFIG.CHAT_TTL;
+    this.bubblePop = 0.01;
+  }
+
+  triggerEmote(icon) {
+    this.emote = icon;
+    this.emoteTimer = CONFIG.EMOTE_TTL;
+    this.scaleY = 1.25;
+    this.scaleX = 0.82;
+  }
+
+  swingWeapon() {
+    if (this.swingTimer > 0) return;
+    this.swingTimer = 0.24;
+    this.scaleX = 1.22;
+    this.scaleY = 0.85;
+    spawnSlashArc(this.x, this.y, this.facing, this.visual.palette.visor);
+    if (this.id === myId) SFX.swing();
+  }
+
+  requestJump() { this.jumpBufferTimer = 0.12; }
+
+  executeJump() {
+    this.vy = CONFIG.JUMP_VELOCITY;
+    this.isGrounded = false;
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.scaleY = 1.42;
+    this.scaleX = 0.72;
+    spawnDust(this.x, this.y, 6, '#94a3b8');
+    if (this.id === myId) SFX.jump();
+  }
+
+  update(dt, isLocal) {
+    this.time += dt;
+
+    // Blinking
+    this.blinkTimer -= dt;
+    if (this.blinkTimer <= 0) {
+      if (this.isBlinking) {
+        this.isBlinking = false;
+        this.blinkTimer = 2.5 + Math.random() * 3.5;
+      } else {
+        this.isBlinking = true;
+        this.blinkTimer = 0.11;
+      }
+    }
+
+    if (this.swingTimer > 0) this.swingTimer = Math.max(0, this.swingTimer - dt);
+    if (this.dropThroughTimer > 0) this.dropThroughTimer -= dt;
+    if (this.chatTimer > 0) this.chatTimer -= dt;
+    if (this.emoteTimer > 0) this.emoteTimer -= dt;
+    if (this.bubblePop > 0 && this.bubblePop < 1) this.bubblePop = Math.min(1, this.bubblePop + dt * 7);
+
+    if (isLocal) {
+      this.vx *= Math.pow(0.0005, dt);
+      if (Math.abs(this.vx) < 2) this.vx = 0;
+
+      const prevY = this.y;
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      this.vy += GRAVITY * dt;
+
+      if (this.x < 16) { this.x = 16; this.vx = 0; }
+      if (this.x > WORLD_W - 16) { this.x = WORLD_W - 16; this.vx = 0; }
+
+      let landed = false;
+      if (this.vy >= 0 && this.dropThroughTimer <= 0) {
+        for (const plat of PLATFORMS) {
+          if (this.x >= plat.x - 4 && this.x <= plat.x + plat.w + 4) {
+            if (prevY <= plat.y + 2 && this.y >= plat.y) { this.y = plat.y; landed = true; break; }
+          }
+        }
+      }
+      if (this.y >= FLOOR_Y) { this.y = FLOOR_Y; landed = true; }
+
+      if (landed) {
+        if (!this.isGrounded && this.vy > 80) {
+          const impact = Math.min(0.42, this.vy / 900);
+          this.scaleY = 1 - impact;
+          this.scaleX = 1 + impact * 0.9;
+          spawnDust(this.x, this.y, 7, '#64748b');
+          SFX.land();
+        }
+        this.vy = 0;
+        this.isGrounded = true;
+        this.coyoteTimer = 0.1;
+      } else {
+        this.isGrounded = false;
+        this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+      }
+
+      if (this.jumpBufferTimer > 0) {
+        this.jumpBufferTimer -= dt;
+        if (this.coyoteTimer > 0) this.executeJump();
+      }
+    } else {
+      this.x += (this.targetX - this.x) * Math.min(1, dt * 18);
+      this.y += (this.targetY - this.y) * Math.min(1, dt * 18);
+    }
+
+    if (this.vx > 8) this.facing = 1;
+    else if (this.vx < -8) this.facing = -1;
+
+    const speed = Math.abs(this.vx);
+    if (this.isGrounded && speed > 14) {
+      this.walkPhase += dt * (speed * 0.11);
+      if (Math.random() < dt * 9) spawnDust(this.x - this.facing * 4, this.y, 1, '#475569');
+    } else {
+      this.walkPhase = 0;
+    }
+
+    // Spring-damper squash & stretch
+    const k = 220, damp = 14;
+    const ax = (1 - this.scaleX) * k - this.scaleVelX * damp;
+    const ay = (1 - this.scaleY) * k - this.scaleVelY * damp;
+    this.scaleVelX += ax * dt;
+    this.scaleVelY += ay * dt;
+    this.scaleX += this.scaleVelX * dt;
+    this.scaleY += this.scaleVelY * dt;
+
+    // Velocity-based tilt
+    const targetTilt = (this.vx * 0.0008) + (this.isGrounded ? 0 : this.vy * 0.0002 * this.facing);
+    this.tilt += (targetTilt - this.tilt) * Math.min(1, dt * 15);
+
+    this.updateCape(dt);
+
+    if (this.isTalking && Math.random() < dt * (4 + this.voiceLevel * 10)) {
+      spawnVoiceRing(this.x + this.facing * 9, this.y - 20, this.visual.palette.visor);
+    }
+  }
+
+  updateCape(dt) {
+    const anchorX = this.x - this.facing * 3;
+    const anchorY = this.y - 12;
+    this.cape[0].x = anchorX;
+    this.cape[0].y = anchorY;
+
+    const windX = -this.facing * 26 - this.vx * 0.35 + Math.sin(this.time * 4) * 6;
+    const segLen = 3.6;
+
+    for (let i = 1; i < this.cape.length; i++) {
+      const prev = this.cape[i - 1];
+      const curr = this.cape[i];
+      curr.x += windX * dt;
+      curr.y += 45 * dt;
+      const dx = curr.x - prev.x;
+      const dy = curr.y - prev.y;
+      const dist = Math.hypot(dx, dy) || 0.001;
+      if (dist > segLen) {
+        curr.x = prev.x + (dx / dist) * segLen;
+        curr.y = prev.y + (dy / dist) * segLen;
+      }
+      if (curr.y > FLOOR_Y) curr.y = FLOOR_Y;
+    }
+  }
+
+  draw(ctx) {
+    const sx = this.x, sy = this.y;
+
+    // 1. Ground shadow
+    let shadowGroundY = FLOOR_Y;
+    for (const plat of PLATFORMS) {
+      if (this.x >= plat.x - 4 && this.x <= plat.x + plat.w + 4 && this.y <= plat.y + 1) {
+        shadowGroundY = Math.min(shadowGroundY, plat.y);
+      }
+    }
+    const heightAboveGround = Math.max(0, shadowGroundY - this.y);
+    const shadowScale = Math.max(0.25, 1 - heightAboveGround / 95);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.beginPath();
+    ctx.ellipse(sx, shadowGroundY + 1, 14 * shadowScale, 4.5 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Cape (behind)
+    this.drawCape(ctx);
+
+    // 3. Body
+    ctx.save();
+    ctx.translate(Math.round(sx), Math.round(sy));
+    ctx.rotate(this.tilt);
+    ctx.scale(this.facing * this.scaleX, this.scaleY);
+
+    const { palette, helmStyle, eyeStyle, weapon, skin, hasBelt } = this.visual;
+    const isWalking = this.isGrounded && Math.abs(this.vx) > 14;
+
+    let bobY = 0;
+    let leftLegX = -4, leftLegY = -3;
+    let rightLegX = 2, rightLegY = -3;
+
+    if (!this.isGrounded) {
+      leftLegY = -4; rightLegY = -2; bobY = -1;
+    } else if (isWalking) {
+      bobY = -Math.abs(Math.sin(this.walkPhase)) * 2.0;
+      leftLegX = -4 + Math.cos(this.walkPhase) * 3.2;
+      leftLegY = -3 - Math.max(0, Math.sin(this.walkPhase)) * 1.8;
+      rightLegX = 1 - Math.cos(this.walkPhase) * 3.2;
+      rightLegY = -3 - Math.max(0, -Math.sin(this.walkPhase)) * 1.8;
+    } else {
+      bobY = Math.sin(this.time * 3.2) * 0.6;
+    }
+
+    const talkBounce = this.isTalking ? -this.voiceLevel * 2.2 * Math.abs(Math.sin(this.time * 24)) : 0;
+
+    this.pxBox(ctx, leftLegX, leftLegY, 3.5, 3, '#1e293b', '#090b10');
+    this.pxBox(ctx, rightLegX, rightLegY, 3.5, 3, '#1e293b', '#090b10');
+
+    ctx.translate(0, bobY + talkBounce);
+
+    this.pxBox(ctx, -6, -13, 12, 10, palette.cloth, '#090b10');
+    ctx.fillStyle = palette.trim;
+    ctx.fillRect(-2, -12, 4, 8);
+    if (hasBelt) {
+      ctx.fillStyle = '#18181b'; ctx.fillRect(-5, -6, 10, 2);
+      ctx.fillStyle = '#facc15'; ctx.fillRect(-1, -6, 2, 2);
+    }
+
+    this.pxBox(ctx, -7, -24, 14, 12, palette.helm, '#090b10');
+    ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(-6, -23, 12, 2);
+    ctx.fillStyle = palette.helmDark;     ctx.fillRect(-6, -15, 12, 2);
+
+    ctx.fillStyle = '#090b10'; ctx.fillRect(-5, -20, 10, 5);
+
+    if (!this.isBlinking) {
+      const eyeColor = this.isTalking ? '#ffffff' : palette.visor;
+      ctx.fillStyle = eyeColor;
+      if (eyeStyle === 0) {
+        ctx.fillRect(-3, -19, 2.5, 3); ctx.fillRect(2, -19, 2.5, 3);
+      } else if (eyeStyle === 1) {
+        ctx.fillRect(-3, -18.5, 8, 2);
+      } else if (eyeStyle === 2) {
+        ctx.fillRect(-3, -19.5, 2.5, 3.5); ctx.fillRect(2, -19.5, 2.5, 3.5);
+        ctx.fillStyle = '#090b10'; ctx.fillRect(-2, -18, 1, 1); ctx.fillRect(3, -18, 1, 1);
+      } else {
+        ctx.fillRect(-3, -19, 3, 2); ctx.fillRect(2, -19, 3, 2); ctx.fillRect(2, -18, 2, 2);
+      }
+    } else {
+      ctx.fillStyle = palette.helmDark;
+      ctx.fillRect(-3, -18, 3, 1); ctx.fillRect(2, -18, 3, 1);
+    }
+
+    if (this.isTalking && this.voiceLevel > 0.08) {
+      ctx.fillStyle = palette.visor;
+      const mouthH = Math.min(2.5, 1 + this.voiceLevel * 2);
+      ctx.fillRect(0, -14.5, 3, mouthH);
+    }
+
+    this.drawHeadgear(ctx, helmStyle, palette);
+    this.drawWeapon(ctx, weapon, skin, palette, isWalking);
+
+    ctx.restore();
+
+    // 4. Name tag & bubbles (crisp at native res)
+    this.drawNametag(ctx, sx, sy);
+    this.drawSpeechAndEmote(ctx, sx, sy);
+  }
+
+  pxBox(ctx, x, y, w, h, fill, outline) {
+    ctx.fillStyle = outline; ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+    ctx.fillStyle = fill;    ctx.fillRect(x, y, w, h);
+  }
+
+  drawCape(ctx) {
+    const capeColor = this.visual.palette.cape;
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#090b10'; ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(this.cape[0].x, this.cape[0].y);
+    for (let i = 1; i < this.cape.length; i++) ctx.lineTo(this.cape[i].x, this.cape[i].y);
+    ctx.stroke();
+    ctx.strokeStyle = capeColor; ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawHeadgear(ctx, style, pal) {
+    if (style === 0) {
+      this.pxBox(ctx, -2, -28, 5, 4, pal.trim, '#090b10');
+      this.pxBox(ctx, -5, -27, 3, 3, pal.cape, '#090b10');
+    } else if (style === 1) {
+      this.pxBox(ctx, -9, -27, 3, 5, '#fef3c7', '#090b10');
+      this.pxBox(ctx, 6, -27, 3, 5, '#fef3c7', '#090b10');
+    } else if (style === 2) {
+      this.pxBox(ctx, -9, -25, 18, 2, pal.helmDark, '#090b10');
+      this.pxBox(ctx, -5, -30, 10, 5, pal.helm, '#090b10');
+      this.pxBox(ctx, -3, -33, 5, 3, pal.trim, '#090b10');
+    } else if (style === 3) {
+      this.pxBox(ctx, -11, -22, 4, 3, pal.cape, '#090b10');
+      ctx.fillStyle = pal.trim; ctx.fillRect(-7, -23, 14, 2);
+    } else if (style === 4) {
+      this.pxBox(ctx, -6, -27, 3, 3, pal.helm, '#090b10');
+      this.pxBox(ctx, 3, -27, 3, 3, pal.helm, '#090b10');
+      ctx.fillStyle = pal.visor; ctx.fillRect(-5, -26, 1, 2); ctx.fillRect(4, -26, 1, 2);
+    } else if (style === 5) {
+      this.pxBox(ctx, -5, -28, 10, 4, '#facc15', '#090b10');
+      ctx.fillStyle = '#ef4444'; ctx.fillRect(-1, -27, 2, 2);
+    } else if (style === 6) {
+      ctx.fillStyle = '#090b10'; ctx.fillRect(-1, -29, 2, 5);
+      this.pxBox(ctx, -2, -31, 4, 3, pal.visor, '#090b10');
+    } else if (style === 7) {
+      const haloBob = Math.sin(this.time * 4) * 1;
+      this.pxBox(ctx, -5, -29 + haloBob, 10, 2, '#fde047', '#090b10');
+    }
+  }
+
+  drawWeapon(ctx, weapon, skin, pal, isWalking) {
+    ctx.save();
+    let handX = 6;
+    let handY = -8 + (isWalking ? Math.sin(this.walkPhase * 2) * 1 : Math.sin(this.time * 3) * 0.6);
+    if (this.isTalking) handY -= this.voiceLevel * 2.5;
+
+    let swingAngle = 0;
+    if (this.swingTimer > 0) {
+      const progress = 1 - this.swingTimer / 0.24;
+      swingAngle = -0.8 + progress * 2.2;
+      handX += 2;
+    }
+
+    ctx.translate(handX, handY);
+    ctx.rotate(swingAngle);
+
+    if (weapon === 'Sword') {
+      this.pxBox(ctx, 1, -10, 2, 10, '#e2e8f0', '#090b10');
+      this.pxBox(ctx, -1, -2, 6, 2, '#facc15', '#090b10');
+    } else if (weapon === 'Staff') {
+      this.pxBox(ctx, 1, -11, 2, 14, '#92400e', '#090b10');
+      this.pxBox(ctx, 0, -14, 4, 4, pal.visor, '#090b10');
+    } else if (weapon === 'Katana') {
+      this.pxBox(ctx, 1, -12, 2, 12, '#cbd5e1', '#090b10');
+      ctx.fillStyle = pal.visor; ctx.fillRect(1, -11, 1, 9);
+    } else if (weapon === 'Blaster') {
+      this.pxBox(ctx, 0, -4, 7, 3, '#475569', '#090b10');
+      ctx.fillStyle = pal.visor; ctx.fillRect(5, -3, 2, 1);
+    } else if (weapon === 'Axe') {
+      this.pxBox(ctx, 1, -10, 2, 12, '#78350f', '#090b10');
+      this.pxBox(ctx, 2, -10, 4, 5, '#94a3b8', '#090b10');
+    } else if (weapon === 'Wand') {
+      this.pxBox(ctx, 1, -8, 2, 8, '#a855f7', '#090b10');
+      this.pxBox(ctx, 0, -10, 4, 3, '#fde047', '#090b10');
+    }
+
+    this.pxBox(ctx, -1, -1, 3, 3, skin, '#090b10');
+    ctx.restore();
+  }
+
+  drawNametag(ctx, sx, sy) {
+    ctx.save();
+    ctx.font = 'bold 11px "VT323", "Courier New", monospace';
+    ctx.textAlign = 'center';
+    const label = this.name || 'Knight';
+    const tagY = sy + 16;
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    const w = ctx.measureText(label).width + 10;
+    drawRoundedRect(ctx, sx - w / 2, tagY - 10, w, 14, 4);
+    ctx.fill();
+    ctx.fillStyle = this.id === myId ? '#ffd447' : '#e2e8f0';
+    ctx.fillText(label, sx, tagY);
+    ctx.restore();
+  }
+
+  drawSpeechAndEmote(ctx, sx, sy) {
+    if (this.emoteTimer > 0 && this.emote) {
+      ctx.save();
+      const ey = sy - 76 - (CONFIG.EMOTE_TTL - this.emoteTimer) * 8;
+      ctx.globalAlpha = Math.min(1, this.emoteTimer * 1.5);
+      ctx.font = '22px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(this.emote, sx, ey);
+      ctx.restore();
+    }
+
+    const hasMsg = this.chatTimer > 0 && this.chatMessage.length > 0;
+    const showTyping = this.isTyping && !hasMsg;
+    const showMic = this.isTalking && !hasMsg && !showTyping;
+    if (!hasMsg && !showTyping && !showMic) return;
+
+    let display = this.chatMessage;
+    if (showTyping) {
+      const dots = '.'.repeat(1 + (Math.floor(this.time * 4) % 3));
+      display = dots;
+    } else if (showMic) {
+      display = this.voiceLevel > 0.35 ? '🔊 Talking!' : '🔊 ~';
+    }
+
+    ctx.save();
+    ctx.font = 'bold 13px "VT323", "Courier New", monospace';
+    const padX = 10;
+    const textW = ctx.measureText(display).width;
+    const bw = Math.max(32, textW + padX * 2);
+    const bh = 26;
+
+    const pop = hasMsg ? (this.bubblePop < 1 ? 0.5 + Math.sin(this.bubblePop * Math.PI * 0.7) * 0.6 : 1) : 1;
+    const anchorX = sx;
+    const anchorY = sy - 68 + Math.sin(this.time * 4) * 2;
+
+    ctx.translate(anchorX, anchorY);
+    ctx.scale(pop, pop);
+
+    if (hasMsg && this.chatTimer < 0.6) ctx.globalAlpha = Math.max(0, this.chatTimer / 0.6);
+
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    drawRoundedRect(ctx, -bw / 2 + 2, -bh + 2, bw, bh, 6);
+    ctx.fill();
+
+    ctx.fillStyle = showMic ? '#e0f2fe' : '#ffffff';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.5;
+    drawRoundedRect(ctx, -bw / 2, -bh, bw, bh, 6);
+    ctx.fill(); ctx.stroke();
+
+    ctx.fillStyle = showMic ? '#e0f2fe' : '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(-5, 0); ctx.lineTo(0, 6); ctx.lineTo(5, 0); ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.moveTo(-5, 0); ctx.lineTo(0, 6); ctx.lineTo(5, 0); ctx.stroke();
+
+    ctx.fillStyle = '#0f172a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(display, 0, -bh / 2 + 1);
+    ctx.restore();
+  }
+}
+
+/* ===========================================================================
+   6. LOBBY BACKGROUND (static layer pre-rendered once, dynamic on top)
+   =========================================================================== */
+const bgCanvas = document.createElement('canvas');
+bgCanvas.width = WORLD_W;
+bgCanvas.height = WORLD_H;
+const bgCtx = bgCanvas.getContext('2d');
+bgCtx.imageSmoothingEnabled = false;
+
+/* Lobby colour themes. The whole environment repaints from these palettes so
+   the "dark dungeon" and "light arcane" lobbies are fully themeable. */
+const THEMES = {
+  dark: {
+    wallFill: '#151926',
+    brick: ['#1b2030', '#181d2c', '#1e2436'],
+    windowSky: '#090d1a', orb: '#fef08a',
+    windowFrame: '#2d364d', windowMullion: '#262e42',
+    column: ['#202638', '#2c344c', '#121622'],
+    portalBase: ['#283044', '#38435e'],
+    crate: '#5c3a21', crateEdge: '#382212',
+    shelf: '#452b18', shelfDark: '#2b1a0e',
+    beam: '#2a1d15',
+    wood: ['#784b2a', '#9a6238', '#3f2412'],
+    stone: ['#475569', '#64748b', '#1e293b'],
+    carpet: '#7f1d1d', carpetTrim: '#facc15',
+    floorFill: '#0c0f17', floorBevel: '#334155', floorTile: '#1e293b',
+    portalGrad: ['rgba(165, 243, 252, 0.95)', 'rgba(56, 189, 248, 0.55)', 'rgba(99, 102, 241, 0)'],
+    runeRing: 'rgba(196, 181, 253, 0.5)',
+    torchGlow: ['rgba(251, 146, 60, 0.34)', 'rgba(234, 88, 12, 0.12)', 'rgba(234, 88, 12, 0)'],
+    flame: ['#ea580c', '#facc15', '#ffffff'],
+    dust: 'rgba(254, 240, 138, '
+  },
+  light: {
+    wallFill: '#e7e2d2',
+    brick: ['#d9d3c2', '#cdc7b4', '#e1dccb'],
+    windowSky: '#bfe3ff', orb: '#fff3b0',
+    windowFrame: '#8f8a78', windowMullion: '#b6b09c',
+    column: ['#d2ccba', '#e4ded0', '#b0aa98'],
+    portalBase: ['#cdbd92', '#e6d9b3'],
+    crate: '#b5823f', crateEdge: '#7a4f22',
+    shelf: '#a98a5c', shelfDark: '#7e5f38',
+    beam: '#8a6b45',
+    wood: ['#c89a5e', '#ddb983', '#9c6f3a'],
+    stone: ['#a9a48f', '#c4bea9', '#827d6c'],
+    carpet: '#b8332b', carpetTrim: '#f4c430',
+    floorFill: '#d3ccb9', floorBevel: '#9a9484', floorTile: '#bdb6a3',
+    portalGrad: ['rgba(255, 224, 130, 0.95)', 'rgba(255, 170, 40, 0.55)', 'rgba(255, 120, 0, 0)'],
+    runeRing: 'rgba(180, 120, 40, 0.5)',
+    torchGlow: ['rgba(255, 224, 130, 0.30)', 'rgba(255, 190, 80, 0.12)', 'rgba(255, 190, 80, 0)'],
+    flame: ['#f59e0b', '#fde047', '#ffffff'],
+    dust: 'rgba(150, 110, 50, '
+  }
+};
+
+let themeName = 'dark';
+let T = THEMES[themeName];
+
+function setTheme(name) {
+  if (!THEMES[name]) return;
+  themeName = name;
+  T = THEMES[themeName];
+  document.body.classList.toggle('theme-light', themeName === 'light');
+  const tb = document.getElementById('theme-btn');
+  if (tb) tb.textContent = themeName === 'dark' ? '🌙' : '☀️';
+  prerenderStaticBackground();
+}
+
+function prerenderStaticBackground() {
+  const c = bgCtx;
+  c.clearRect(0, 0, WORLD_W, WORLD_H);
+
+  // Wall
+  c.fillStyle = T.wallFill; c.fillRect(0, 0, WORLD_W, FLOOR_Y);
+
+  // Bricks
+  for (let row = 0; row < 14; row++) {
+    const y = row * 16;
+    const offset = (row % 2) * 14;
+    for (let x = -14; x < WORLD_W; x += 28) {
+      const hash = ((x * 13 + y * 7) & 3);
+      c.fillStyle = hash === 0 ? T.brick[0] : hash === 1 ? T.brick[1] : T.brick[2];
+      c.fillRect(x + offset + 1, y + 1, 26, 14);
+    }
+  }
+
+  // Windows (sky, arch, sun/moon, frame, mullions)
+  for (const wx of WINDOWS) {
+    c.fillStyle = T.windowSky; c.fillRect(wx - 18, 44, 36, 54);
+    c.beginPath(); c.arc(wx, 44, 18, Math.PI, 0); c.fill();
+    c.fillStyle = T.orb;
+    c.beginPath(); c.arc(wx + 5, 48, 6, 0, Math.PI * 2); c.fill();
+    c.fillStyle = T.windowSky;
+    c.beginPath(); c.arc(wx + 8, 46, 5, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = T.windowFrame; c.lineWidth = 3;
+    c.strokeRect(wx - 18, 44, 36, 54);
+    c.fillStyle = T.windowMullion;
+    c.fillRect(wx - 1, 27, 2, 71);
+    c.fillRect(wx - 18, 68, 36, 2);
+  }
+
+  // Columns
+  for (const px of [12, 200, 276, 464]) {
+    c.fillStyle = T.column[0]; c.fillRect(px - 6, 0, 12, FLOOR_Y);
+    c.fillStyle = T.column[1]; c.fillRect(px - 4, 0, 3, FLOOR_Y);
+    c.fillStyle = T.column[2]; c.fillRect(px + 3, 0, 3, FLOOR_Y);
+  }
+
+  // Portal base
+  const portalX = 240;
+  c.fillStyle = T.portalBase[0]; c.fillRect(portalX - 24, FLOOR_Y - 6, 48, 6);
+  c.fillStyle = T.portalBase[1]; c.fillRect(portalX - 20, FLOOR_Y - 10, 40, 4);
+
+  // Furniture
+  c.fillStyle = T.crate; c.fillRect(42, FLOOR_Y - 18, 18, 18);
+  c.strokeStyle = T.crateEdge; c.lineWidth = 1.5; c.strokeRect(42, FLOOR_Y - 18, 18, 18);
+  c.beginPath(); c.moveTo(42, FLOOR_Y - 18); c.lineTo(60, FLOOR_Y); c.stroke();
+  c.fillStyle = T.shelf; c.fillRect(390, FLOOR_Y - 38, 36, 38);
+  c.fillStyle = T.shelfDark; c.fillRect(393, FLOOR_Y - 35, 30, 10); c.fillRect(393, FLOOR_Y - 21, 30, 10);
+  c.fillStyle = '#ef4444'; c.fillRect(396, FLOOR_Y - 31, 4, 6);
+  c.fillStyle = '#3b82f6'; c.fillRect(401, FLOOR_Y - 32, 4, 7);
+  c.fillStyle = '#22c55e'; c.fillRect(408, FLOOR_Y - 30, 3, 5);
+  c.fillStyle = '#eab308'; c.fillRect(396, FLOOR_Y - 17, 5, 6);
+  c.fillStyle = '#a855f7'; c.fillRect(413, FLOOR_Y - 18, 4, 7);
+
+  // Platforms + support beams
+  for (const plat of PLATFORMS) {
+    c.fillStyle = T.beam;
+    c.fillRect(plat.x + 8, plat.y + 5, 4, FLOOR_Y - plat.y - 5);
+    c.fillRect(plat.x + plat.w - 12, plat.y + 5, 4, FLOOR_Y - plat.y - 5);
+    if (plat.type === 'wood') {
+      c.fillStyle = T.wood[0]; c.fillRect(plat.x, plat.y, plat.w, 6);
+      c.fillStyle = T.wood[1]; c.fillRect(plat.x, plat.y, plat.w, 2);
+      c.fillStyle = T.wood[2]; c.fillRect(plat.x, plat.y + 5, plat.w, 2);
+    } else {
+      c.fillStyle = T.stone[0]; c.fillRect(plat.x, plat.y, plat.w, 6);
+      c.fillStyle = T.stone[1]; c.fillRect(plat.x, plat.y, plat.w, 2);
+      c.fillStyle = T.stone[2]; c.fillRect(plat.x, plat.y + 5, plat.w, 2);
+    }
+  }
+
+  // Carpet
+  c.fillStyle = T.carpet; c.fillRect(150, FLOOR_Y, 180, 4);
+  c.fillStyle = T.carpetTrim; c.fillRect(150, FLOOR_Y, 6, 4); c.fillRect(324, FLOOR_Y, 6, 4);
+
+  // Floor
+  c.fillStyle = T.floorFill; c.fillRect(0, FLOOR_Y + 2, WORLD_W, WORLD_H - FLOOR_Y);
+  c.fillStyle = T.floorBevel; c.fillRect(0, FLOOR_Y, WORLD_W, 2);
+  c.fillStyle = T.floorTile;
+  for (let fx = 0; fx < WORLD_W; fx += 24) {
+    c.fillRect(fx, FLOOR_Y + 4, 22, 10);
+    c.fillRect(fx + 12, FLOOR_Y + 16, 22, 12);
+  }
+}
+
+function drawLobbyBackground(ctx, time, dt) {
+  ctx.drawImage(bgCanvas, 0, 0);
+
+  // Twinkling stars / daytime sparkle (clipped to windows)
+  for (const wx of WINDOWS) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(wx - 18, 27, 36, 71);
+    ctx.clip();
+    for (const s of STARS) {
+      if (s.x > wx - 16 && s.x < wx + 16 && s.y > 30 && s.y < 94) {
+        const tw = 0.4 + 0.6 * Math.sin(time * 3 + s.phase);
+        if (themeName === 'dark') {
+          ctx.fillStyle = 'rgba(224, 242, 254, ' + tw + ')';
+        } else {
+          ctx.fillStyle = 'rgba(255, 243, 176, ' + (0.3 + tw * 0.5) + ')';
+        }
+        ctx.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
+      }
+    }
+    ctx.restore();
+  }
+
+  // Portal energy
+  const portalX = 240, portalY = 192;
+  const pulse = 1 + Math.sin(time * 3) * 0.08;
+  const grad = ctx.createRadialGradient(portalX, portalY, 2, portalX, portalY, 24 * pulse);
+  grad.addColorStop(0, T.portalGrad[0]);
+  grad.addColorStop(0.5, T.portalGrad[1]);
+  grad.addColorStop(1, T.portalGrad[2]);
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.ellipse(portalX, portalY, 16 * pulse, 24 * pulse, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = T.runeRing; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.ellipse(portalX, portalY, 13, 21, 0, time * 2, time * 2 + Math.PI * 1.3); ctx.stroke();
+
+  // Torches
+  for (const t of TORCHES) {
+    const flicker = Math.sin(time * 18 + t.x) * 1.5;
+    const glow = ctx.createRadialGradient(t.x, t.y - 3, 2, t.x, t.y - 3, 44 + flicker * 2);
+    glow.addColorStop(0, T.torchGlow[0]);
+    glow.addColorStop(0.5, T.torchGlow[1]);
+    glow.addColorStop(1, T.torchGlow[2]);
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(t.x, t.y - 3, 46, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = T.flame[0]; ctx.fillRect(t.x - 3, t.y - 6, 6, 6);
+    ctx.fillStyle = T.flame[1]; ctx.fillRect(t.x - 2, t.y - 7 - Math.abs(flicker) * 0.5, 4, 5);
+    ctx.fillStyle = T.flame[2]; ctx.fillRect(t.x - 1, t.y - 4, 2, 2);
+  }
+
+  // Dust motes
+  for (const m of DUST_MOTES) {
+    m.x += m.vx * dt; m.y += m.vy * dt;
+    if (m.y < 10) m.y = FLOOR_Y - 10;
+    if (m.x < 0) m.x = WORLD_W;
+    if (m.x > WORLD_W) m.x = 0;
+    ctx.fillStyle = T.dust + m.alpha + ')';
+    ctx.fillRect(m.x, m.y, m.size, m.size);
+  }
+}
+
+prerenderStaticBackground();
+
+/* ===========================================================================
+   7. PEERJS MESH NETWORKING & WEBRTC VOICE
+   =========================================================================== */
+function makeRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'SK-';
+  for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
+const myId = makeRoomCode();
+const mySeed = Math.floor(Math.random() * 999999);
+const defaultName = 'Hero_' + myId.slice(-2);
+
+const players = new Map();
+const connections = new Map();
+const calls = new Map();
+
+const localPlayer = new SoulKnight(myId, 240, FLOOR_Y, mySeed, defaultName);
+players.set(myId, localPlayer);
+
+document.getElementById('room-display').textContent = myId;
+document.getElementById('splash-room').textContent = myId;
+const nameInput = document.getElementById('name-input');
+nameInput.value = defaultName;
+document.getElementById('splash-name').value = defaultName;
+
+function updatePlayerCount() {
+  document.getElementById('peer-count').textContent = '👥 ' + players.size;
+}
+
+let pendingRoom = null;
+const urlParams = new URLSearchParams(window.location.search);
+const urlRoom = urlParams.get('room');
+if (urlRoom && urlRoom.trim() && urlRoom.trim().toUpperCase() !== myId) {
+  pendingRoom = urlRoom.trim().toUpperCase();
+}
+
+// PeerJS init (uses the public PeerServer cloud broker)
+let peer = null;
+const connDot = document.getElementById('conn-dot');
+
+function initPeer() {
+  if (typeof Peer === 'undefined') {
+    connDot.classList.add('error');
+    showToast('Network library failed to load (offline?)');
+    return;
+  }
+  peer = new Peer(myId, { debug: 1 });
+
+  peer.on('open', () => {
+    connDot.classList.add('online');
+    appendLog(null, 'Lobby ready! Share code ' + myId + ' to invite friends.', null, true);
+    if (pendingRoom) {
+      document.getElementById('join-code').value = pendingRoom;
+      document.getElementById('splash-code').value = pendingRoom;
+    }
+  });
+
+  peer.on('error', (err) => {
+    console.error('PeerJS error:', err);
+    if (err.type === 'peer-unavailable') {
+      showToast('Room code not found or host offline.');
+    } else if (err.type === 'unavailable-id') {
+      connDot.classList.add('error');
+      showToast('Room code collision — refresh to get a new one.');
+    } else {
+      connDot.classList.add('error');
+      showToast('Network error: ' + err.type);
+    }
+  });
+
+  peer.on('disconnected', () => {
+    if (peer && !peer.destroyed) {
+      try { peer.reconnect(); } catch (e) { /* ignore */ }
+      showToast('Reconnecting to broker...');
+    }
+  });
+
+  peer.on('connection', (conn) => setupDataConnection(conn));
+
+  peer.on('call', (call) => {
+    call.answer(localStream || undefined);
+    setupMediaCall(call);
+  });
+}
+
+function connectToPeer(peerId) {
+  if (!peer || !peerId || peerId === myId || connections.has(peerId)) return;
+  const conn = peer.connect(peerId, { reliable: true });
+  setupDataConnection(conn);
+  if (localStream) {
+    const call = peer.call(peerId, localStream);
+    setupMediaCall(call);
+  }
+}
+
+function joinRoom(code) {
+  code = (code || '').trim().toUpperCase();
+  if (!code) return;
+  if (code === myId) { showToast("That's your own room code!"); return; }
+  showToast('Connecting to ' + code + '...');
+  connectToPeer(code);
+}
+
+function setupDataConnection(conn) {
+  connections.set(conn.peer, conn);
+
+  conn.on('open', () => {
+    conn.send({
+      type: 'WELCOME',
+      seed: localPlayer.seed,
+      name: localPlayer.name,
+      x: localPlayer.x,
+      y: localPlayer.y,
+      peers: Array.from(connections.keys())
+    });
+  });
+
+  conn.on('data', (data) => handleNetMessage(conn.peer, data));
+
+  conn.on('close', () => {
+    const leaving = players.get(conn.peer);
+    if (leaving) appendLog(null, leaving.name + ' left the lobby.', null, true);
+    players.delete(conn.peer);
+    connections.delete(conn.peer);
+    const audioEl = document.getElementById('audio_' + conn.peer);
+    if (audioEl) audioEl.remove();
+    updatePlayerCount();
+  });
+
+  conn.on('error', () => { /* swallow per-connection errors */ });
+}
+
+let isDeafened = false;
+
+function setupMediaCall(call) {
+  calls.set(call.peer, call);
+  call.on('stream', (remoteStream) => {
+    let audio = document.getElementById('audio_' + call.peer);
+    if (!audio) {
+      audio = document.createElement('audio');
+      audio.id = 'audio_' + call.peer;
+      audio.autoplay = true;
+      audio.muted = isDeafened;
+      document.body.appendChild(audio);
+    }
+    audio.srcObject = remoteStream;
+    audio.play().catch(() => {});
+  });
+  call.on('close', () => {
+    const audioEl = document.getElementById('audio_' + call.peer);
+    if (audioEl) audioEl.remove();
+    calls.delete(call.peer);
+  });
+}
+
+function handleNetMessage(peerId, data) {
+  if (!data || !data.type) return;
+  if (data.type === 'WELCOME') {
+    let p = players.get(peerId);
+    if (!p) {
+      p = new SoulKnight(peerId, data.x, data.y, data.seed, data.name);
+      players.set(peerId, p);
+      updatePlayerCount();
+      SFX.join();
+      appendLog(null, p.name + ' entered the dungeon!', null, true);
+      showToast(p.name + ' connected!');
+    }
+    if (Array.isArray(data.peers)) {
+      for (const otherId of data.peers) {
+        if (otherId !== myId && !connections.has(otherId)) connectToPeer(otherId);
+      }
+    }
+  } else if (data.type === 'PROFILE') {
+    const p = players.get(peerId);
+    if (p) { p.setSeed(data.seed); p.name = data.name; }
+  } else if (data.type === 'STATE') {
+    const p = players.get(peerId);
+    if (p) {
+      p.targetX = data.x; p.targetY = data.y;
+      p.vx = data.vx; p.vy = data.vy;
+      p.facing = data.facing; p.isGrounded = data.isGrounded;
+      p.isTalking = data.isTalking; p.voiceLevel = data.voiceLevel;
+      p.isTyping = data.isTyping;
+    }
+  } else if (data.type === 'CHAT') {
+    const p = players.get(peerId);
+    if (p) {
+      p.say(data.text);
+      appendLog(p.name, data.text, p.visual.palette.visor);
+      SFX.chat();
+    }
+  } else if (data.type === 'ACTION') {
+    const p = players.get(peerId);
+    if (p) {
+      if (data.action === 'SWING') p.swingWeapon();
+      if (data.action === 'EMOTE') p.triggerEmote(data.emote);
+    }
+  }
+}
+
+function broadcast(msg) {
+  for (const conn of connections.values()) {
+    if (conn.open) conn.send(msg);
+  }
+}
+
+initPeer();
+
+/* ===========================================================================
+   8. MICROPHONE & VOICE ACTIVITY DETECTION
+   =========================================================================== */
+let localStream = null;
+let micAudioCtx = null;
+let analyser = null;
+let isMicOn = false;
+
+const micBtn = document.getElementById('mic-btn');
+const vuFill = document.getElementById('vu-fill');
+
+async function toggleMic() {
+  initSfx();
+  if (!isMicOn) {
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false
+      });
+      const AC = window.AudioContext || window.webkitAudioContext;
+      micAudioCtx = new AC();
+      const src = micAudioCtx.createMediaStreamSource(localStream);
+      analyser = micAudioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+
+      for (const peerId of connections.keys()) {
+        const call = peer.call(peerId, localStream);
+        setupMediaCall(call);
+      }
+
+      isMicOn = true;
+      micBtn.classList.add('mic-on');
+      micBtn.querySelector('span').textContent = '🎙️ ON';
+      showToast('Microphone enabled');
+    } catch (e) {
+      showToast('Mic blocked or unavailable');
+      console.warn(e);
+    }
+  } else {
+    if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+    if (micAudioCtx) { micAudioCtx.close().catch(() => {}); micAudioCtx = null; }
+    isMicOn = false;
+    localPlayer.isTalking = false;
+    localPlayer.voiceLevel = 0;
+    vuFill.style.width = '0%';
+    micBtn.classList.remove('mic-on');
+    micBtn.querySelector('span').textContent = '🎙️ OFF';
+    showToast('Microphone muted');
+  }
+}
+
+micBtn.addEventListener('click', toggleMic);
+
+function monitorMic() {
+  if (!isMicOn || !analyser) return;
+  const buf = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(buf);
+  let sum = 0;
+  for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+  const rms = Math.sqrt(sum / buf.length);
+  const normalized = Math.min(1, Math.max(0, (rms - 10) / 55));
+  localPlayer.voiceLevel = normalized;
+  localPlayer.isTalking = rms > 14;
+  vuFill.style.width = Math.round(normalized * 100) + '%';
+}
+
+/* ===========================================================================
+   9. UI EVENTS, INPUTS & CONTROLS
+   =========================================================================== */
+document.getElementById('join-btn').addEventListener('click', () => {
+  initSfx();
+  joinRoom(document.getElementById('join-code').value);
+});
+document.getElementById('join-code').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') joinRoom(e.target.value);
+});
+
+document.getElementById('copy-code-btn').addEventListener('click', () => {
+  navigator.clipboard.writeText(myId).then(() => showToast('Copied code: ' + myId),
+    () => showToast('Copy failed'));
+});
+document.getElementById('copy-link-btn').addEventListener('click', () => {
+  const url = window.location.origin + window.location.pathname + '?room=' + myId;
+  navigator.clipboard.writeText(url).then(() => showToast('Invite link copied!'),
+    () => showToast('Copy failed'));
+});
+
+document.getElementById('deafen-btn').addEventListener('click', (e) => {
+  isDeafened = !isDeafened;
+  e.currentTarget.textContent = isDeafened ? '🔇' : '🔊';
+  e.currentTarget.classList.toggle('muted', isDeafened);
+  document.querySelectorAll('audio[id^="audio_"]').forEach(a => (a.muted = isDeafened));
+  showToast(isDeafened ? 'Incoming audio muted' : 'Incoming audio unmuted');
+});
+
+document.getElementById('sfx-btn').addEventListener('click', (e) => {
+  sfxEnabled = !sfxEnabled;
+  e.currentTarget.textContent = sfxEnabled ? '🎵' : '🔕';
+  e.currentTarget.classList.toggle('muted', !sfxEnabled);
+});
+
+document.getElementById('crt-btn').addEventListener('click', (e) => {
+  document.body.classList.toggle('crt');
+  e.currentTarget.classList.toggle('muted', document.body.classList.contains('crt'));
+});
+
+document.getElementById('theme-btn').addEventListener('click', () => {
+  setTheme(themeName === 'dark' ? 'light' : 'dark');
+  showToast(themeName === 'dark' ? 'Dark lobby' : 'Light lobby');
+});
+
+document.getElementById('reroll-btn').addEventListener('click', () => {
+  initSfx();
+  const newSeed = Math.floor(Math.random() * 999999);
+  localPlayer.setSeed(newSeed);
+  localPlayer.scaleY = 1.3; localPlayer.scaleX = 0.78;
+  spawnDust(localPlayer.x, localPlayer.y - 10, 10, localPlayer.visual.palette.visor);
+  broadcast({ type: 'PROFILE', seed: localPlayer.seed, name: localPlayer.name });
+  showToast('Rolled: ' + localPlayer.visual.palette.role + ' (' + localPlayer.visual.weapon + ')');
+});
+
+nameInput.addEventListener('input', () => {
+  localPlayer.name = nameInput.value.trim() || 'Knight';
+  const sn = document.getElementById('splash-name');
+  if (sn) sn.value = nameInput.value;
+  broadcast({ type: 'PROFILE', seed: localPlayer.seed, name: localPlayer.name });
+});
+
+const chatInput = document.getElementById('chat-input');
+chatInput.addEventListener('focus', () => (localPlayer.isTyping = true));
+chatInput.addEventListener('blur', () => (localPlayer.isTyping = false));
+
+function sendChatMessage() {
+  const text = chatInput.value.trim();
+  if (text) {
+    localPlayer.say(text);
+    appendLog(localPlayer.name, text, localPlayer.visual.palette.visor);
+    SFX.chat();
+    broadcast({ type: 'CHAT', text });
+    chatInput.value = '';
+  }
+  chatInput.blur();
+}
+
+function triggerEmote(icon) {
+  initSfx();
+  localPlayer.triggerEmote(icon);
+  broadcast({ type: 'ACTION', action: 'EMOTE', emote: icon });
+}
+
+const keys = {};
+const isInputFocused = () => ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+
+window.addEventListener('keydown', (e) => {
+  if (isInputFocused()) {
+    if (e.key === 'Escape') document.activeElement.blur();
+    return;
+  }
+  initSfx();
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+
+  if (k === ' ' || k === 'w' || k === 'arrowup') { localPlayer.requestJump(); e.preventDefault(); }
+  else if (k === 's' || k === 'arrowdown') { if (localPlayer.y < FLOOR_Y) localPlayer.dropThroughTimer = 0.22; }
+  else if (k === 'f') { localPlayer.swingWeapon(); broadcast({ type: 'ACTION', action: 'SWING' }); }
+  else if (k === 'm') { toggleMic(); }
+  else if (k === '1') triggerEmote('⚔️');
+  else if (k === '2') triggerEmote('❤️');
+  else if (k === '3') triggerEmote('😂');
+  else if (k === '4') triggerEmote('👋');
+  else if (e.key === 'Enter') { chatInput.focus(); e.preventDefault(); }
+});
+
+window.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  keys[k] = false;
+  if ((k === ' ' || k === 'w' || k === 'arrowup') && localPlayer.vy < -140) localPlayer.vy *= 0.55;
+});
+
+/* ----- Splash / start screen ----- */
+const splash = document.getElementById('splash');
+const splashName = document.getElementById('splash-name');
+const splashCode = document.getElementById('splash-code');
+
+splashName.addEventListener('input', () => {
+  localPlayer.name = splashName.value.trim() || 'Knight';
+  nameInput.value = splashName.value;
+  broadcast({ type: 'PROFILE', seed: localPlayer.seed, name: localPlayer.name });
+});
+document.getElementById('splash-join').addEventListener('click', () => {
+  initSfx();
+  joinRoom(splashCode.value);
+});
+splashCode.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(e.target.value); });
+
+document.getElementById('splash-enter').addEventListener('click', () => {
+  initSfx(); // user gesture: unlock AudioContext
+  splash.classList.add('hidden');
+  if (pendingRoom) {
+    joinRoom(pendingRoom);
+    pendingRoom = null;
+  }
+  showToast('Welcome to the lobby!');
+});
+
+/* ----- Touch controls ----- */
+function bindTouch(el, onDown, onUp) {
+  const down = (e) => { e.preventDefault(); initSfx(); onDown(); };
+  const up = (e) => { e.preventDefault(); if (onUp) onUp(); };
+  el.addEventListener('pointerdown', down);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('pointerleave', up);
+}
+document.querySelectorAll('[data-move="a"]').forEach(b => bindTouch(b, () => keys['a'] = true, () => keys['a'] = false));
+document.querySelectorAll('[data-move="d"]').forEach(b => bindTouch(b, () => keys['d'] = true, () => keys['d'] = false));
+document.querySelectorAll('[data-jump="1"]').forEach(b => bindTouch(
+  b,
+  () => { keys['w'] = true; localPlayer.requestJump(); },
+  () => { keys['w'] = false; if (localPlayer.vy < -140) localPlayer.vy *= 0.55; }
+));
+document.querySelectorAll('[data-act="swing"]').forEach(b => bindTouch(b, () => {
+  localPlayer.swingWeapon(); broadcast({ type: 'ACTION', action: 'SWING' });
+}));
+document.querySelectorAll('[data-act="mic"]').forEach(b => bindTouch(b, () => toggleMic()));
+document.querySelectorAll('[data-act="emote"]').forEach(b => bindTouch(b, () => triggerEmote('👋')));
+
+/* ===========================================================================
+   10. MAIN DELTA-TIME ENGINE LOOP
+   =========================================================================== */
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+let lastTime = performance.now();
+let netAccum = 0;
+
+function gameLoop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  const elapsed = now / 1000;
+
+  // Local movement
+  if (!isInputFocused()) {
+    const accel = localPlayer.isGrounded ? CONFIG.GROUND_ACCEL : CONFIG.AIR_ACCEL;
+    if (keys['a'] || keys['arrowleft'])  localPlayer.vx -= accel * dt;
+    if (keys['d'] || keys['arrowright']) localPlayer.vx += accel * dt;
+    localPlayer.vx = Math.max(-CONFIG.MAX_SPEED, Math.min(CONFIG.MAX_SPEED, localPlayer.vx));
+  }
+
+  monitorMic();
+
+  drawLobbyBackground(ctx, elapsed, dt);
+
+  // Particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.life -= p.decay * dt;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, p.life);
+    if (p.kind === 'ring') {
+      ctx.strokeStyle = p.color; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(p.x, p.y, (1 - p.life) * 8 + 1.5, 0, Math.PI * 2); ctx.stroke();
+    } else if (p.kind === 'slash') {
+      ctx.strokeStyle = p.color; ctx.lineWidth = 2;
+      ctx.beginPath();
+      const startA = p.facing === 1 ? -1.1 : Math.PI - 1.1;
+      ctx.arc(p.x - p.facing * 6, p.y, 12, startA, startA + 2.2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = p.color;
+      ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+    }
+    ctx.restore();
+  }
+
+  // Characters (local player drawn last / on top)
+  const ordered = Array.from(players.values()).sort((a, b) => (a.id === myId ? 1 : b.id === myId ? -1 : 0));
+  for (const player of ordered) {
+    player.update(dt, player.id === myId);
+    player.draw(ctx);
+  }
+
+  // Broadcast state at ~NET_HZ
+  netAccum += dt;
+  if (netAccum >= 1 / CONFIG.NET_HZ) {
+    netAccum = 0;
+    broadcast({
+      type: 'STATE',
+      x: Math.round(localPlayer.x * 10) / 10,
+      y: Math.round(localPlayer.y * 10) / 10,
+      vx: Math.round(localPlayer.vx),
+      vy: Math.round(localPlayer.vy),
+      facing: localPlayer.facing,
+      isGrounded: localPlayer.isGrounded,
+      isTalking: localPlayer.isTalking,
+      voiceLevel: Math.round(localPlayer.voiceLevel * 100) / 100,
+      isTyping: localPlayer.isTyping
+    });
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
